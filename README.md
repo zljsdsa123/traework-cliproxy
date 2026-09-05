@@ -1,0 +1,105 @@
+# traework-cliproxy
+
+把字节跳动 TRAE（Trae Work，SOLO CN）封装成 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（下称 CPA）的**原生动态插件**，注册为 `traework` provider。
+插件以 `-buildmode=c-shared` 编译成 `.dylib`/`.so`，由 CPA 宿主 dlopen 加载，通过 C ABI + JSON-RPC 双向通信。
+
+**当前里程碑（M3）**：登入 → 认证文件（auth provider：parse / login.start / login.poll / refresh）＋ 固定模型清单（model provider：`DeepSeek-V4-Flash-Official` / `glm-5.3-flash` / `glm-5.3`，1M 上下文）＋ **executor 对话转发**（chat-completions in/out，转发 /api/agent/v3/llm_utils_chat，SOLO 自定义 SSE ↔ OpenAI 流互转）＋ **积分追踪**（凭据卡片显示剩余积分，积分耗尽自动冷却换号）。
+
+## 积分追踪
+
+余额取自 TRAE 的 `ide_user_ent_usage` 接口，策略如下：
+
+- **余额来源**：`POST https://api.trae.cn/trae/api/v2/pay/ide_user_ent_usage`，把各权益包的 `credits_limit - usage.credits_amount` 求和。多个包（月度套餐 + 签到包）叠加，全部用尽才算耗尽。
+- **查询时机**：token 刷新时、登录成功时，以及请求进来发现缓存过期时（TTL 6h）。没有后台定时器 —— 探测是懒触发的。
+- **展示**：写进凭据的 `note` 字段（`剩余积分 980.70`），经 `host.auth.save` 落盘到各自的 `trae-{uid}.json`，CPA 管理面板的凭据卡片直接显示。
+- **耗尽处理**：探到 0，或上游报 SOLO 业务码 1005（plan 权益不足）/ HTTP 402 / 429 → 本地冷却 30 分钟并向宿主返回 429，宿主据此换号；冷却期满自动重新探测，充值或月度重置后自行恢复。
+- **失败即放行**：探测失败（网络错误、响应里没有权益包）一律放行请求，以上游判定为准 —— 绝不因为查不到余额就挡住一个正常凭据。
+
+> 余额只随接口探测变化，不做按请求的本地扣减估算：TRAE 的 `token_usage` 事件只有 token 数、不含积分消耗，没有可用的数据源。
+
+## 登入原理
+
+TRAE 登录是**回调驱动**的：登录页强制把登录成功后的凭证重定向到一个 `127.0.0.1` 回调地址，上游不提供服务端 state 轮询接口。
+所以本插件把回调监听器内嵌在插件进程里：
+
+1. `auth.login.start`：随机生成 machine_id / device_id（与落盘凭证同源），在 `127.0.0.1:18080`（被占则随机端口）起一个临时 HTTP 监听器，把登录链接的 `auth_callback_url` 指向它，返回 `{url, state}` 给宿主。
+2. 宿主/用户打开登录链接，浏览器登录（手机号/验证码）。
+3. 登录成功，浏览器自动重定向到插件本地监听器，插件捕获 `refreshToken/userInfo/userJwt`。
+4. `auth.login.poll`（宿主前端轮询）：发现回调 → `ExchangeToken` 换 access token（refreshToken 轮换）→ `GetUserInfo` 拿 uid/nickname/enterpriseId → 组装 `StoredAuth` 返回。
+5. 宿主把返回的 `AuthData` 落盘为认证文件 `{authDir}/trae-{uid}.json`（默认 `~/.cli-proxy-api/auths/trae-{uid}.json`）。
+
+> 浏览器需与 CPA 宿主同机（回调走 127.0.0.1）。
+
+## 认证文件格式
+
+落盘路径 `{authDir}/trae-{uid}.json`，内容分 `auth`（令牌与设备标识）、`account`（账号信息）两段嵌套，外加 CPA 宿主合并的顶级 `type: "traework"` 字段。
+
+```json
+{
+  "auth": {
+    "accessToken": "…",
+    "refreshToken": "…",
+    "expiresAt": 1893456000,
+    "domain": "trae.cn",
+    "apiHost": "https://api.trae.com.cn",
+    "machineId": "…",
+    "deviceId": "…"
+  },
+  "account": {
+    "uid": "…",
+    "enterpriseId": "…",
+    "nickname": "…"
+  },
+  "type": "traework"
+}
+```
+
+## 项目结构
+
+```
+main.go                  C ABI：cgo preamble、//export、hostCall、writeResponse（全仓唯一 cgo 文件）
+internal/plugin/         RPC 分发（register / auth.* / model.* / executor.*）
+internal/auth/           登入流程：loginFlow + 本地回调监听器 + StartLogin/PollLogin/RefreshAuth/ParseAuth
+internal/trae/           上游：常量、StoredAuth、ExchangeToken/GetUserInfo、登录链构造、回调解析、SOLO 聊天头与流式客户端
+internal/executor/       对话转发：OpenAI→SOLO 请求改写（rewrite）、SOLO SSE→OpenAI 流/聚合（sse）、Execute/ExecuteStream（execute）
+internal/quota/          积分追踪：余额探测与缓存（credits）、请求前置检查（gate）、卡片文案（note）、上游失败分类（classify）
+internal/wire/           跨边界 JSON 信封（Envelope / UpstreamError）
+internal/hostrpc/        host 传输注入（SetTransport / StreamEmit / StreamClose / Log / AuthSave）
+```
+
+依赖单一方向：`main → plugin → {auth, executor} → trae`；`wire` / `hostrpc` 是叶子，`trae` 不 import 本仓任何包。
+
+## Executor 说明
+
+- 上游 `llm_utils_chat` 只接受流式，所以无论宿主是否流式，一律流式打上游：非流式路径把 SSE 折叠回单个 `chat.completion`。
+- 请求体改写（OpenAI → SOLO：`config_name`/`model`/`function`/content 数组化/tool_call 字段归一化）在 `internal/executor/rewrite.go`；SSE 事件转换（`output`/`token_usage`/`done`/`error` → OpenAI chunk）在 `internal/executor/sse.go`。
+- 上游 `event:error`（1005 plan 权益不足）在非流式路径映射为 429 `plan_exhausted` 供宿主冷却；HTTP 级失败按状态透传，5xx/408 标记 retryable。
+
+## 构建与安装
+
+```bash
+# 测试（纯 Go 逻辑，无需 CPA）
+go test ./...
+
+# 本地开发闭环（macOS + homebrew 装的 CPA）
+./install.sh
+# 可覆盖: CLIPROXY_PLUGIN_DIR / CLIPROXY_CONF / PLUGIN_ARCH
+
+# 手动编译（产物是 c-shared 动态库）
+CGO_ENABLED=1 go build -buildmode=c-shared -o traework.dylib .
+```
+
+编译硬约束：`CGO_ENABLED=1` 必须开启；`GOARCH` 必须与 CPA 实例一致；产物旁的 `.h` 头文件无用，install 脚本会删掉。
+
+## 验证
+
+1. `go test ./...`、`go vet ./...`
+2. `./install.sh` 后 CPA 日志出现 `plugin loaded ... plugin_id=traework`
+3. 面板 `http://127.0.0.1:8317/management.html` →「OAuth 登录」→ 找到 `traework` 卡片 → 登录
+4. 登录完成后确认 `~/.cli-proxy-api/auths/trae-{uid}.json` 内容为上述格式
+
+## 约定
+
+- 代码注释英文，用户可见文本（登录页提示等）中文。
+- 提交信息：`type(scope): 中文描述`。
+- `trae-*.json`（含 token）与编译产物在 `.gitignore` 中，切勿提交。

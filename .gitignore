@@ -1,0 +1,14 @@
+# 编译产物（c-shared）
+*.dylib
+*.so
+*.dll
+*.h
+
+# 认证文件（含 access/refresh token，切勿提交）
+trae-*.json
+workbuddy.json
+auths/
+config.json
+
+# 本地状态
+.DS_Store
