@@ -11,6 +11,9 @@
 // reports a per-request credit cost in each SSE chunk. TRAE's token_usage event
 // carries token counts only (no credit figure), so there is nothing to debit
 // from and the balance here moves only when the billing API is probed.
+//
+// probeCredits 在真正读余额前会先做当日签到（见 checkin.go）：TRAE 每天签到派发
+// 一个签到包进权益包列表，先领再读才拿得到当天全部可用积分。
 package quota
 
 import (
@@ -145,12 +148,16 @@ func creditsProbeLock(key string) *sync.Mutex {
 	return mu
 }
 
-// ResetForTest clears the process-wide credits cache. Tests only: the cache is
-// keyed by AuthID and outlives any single test, so shared keys would leak state
-// between cases.
+// ResetForTest clears the process-wide credits and check-in caches. Tests only:
+// the caches are keyed by AuthID and outlive any single test, so shared keys
+// would leak state between cases.
 func ResetForTest() {
 	creditsByAuth.Range(func(key, _ any) bool {
 		creditsByAuth.Delete(key)
+		return true
+	})
+	checkinByAuth.Range(func(key, _ any) bool {
+		checkinByAuth.Delete(key)
 		return true
 	})
 }
@@ -216,9 +223,15 @@ func probeCredits(sa *trae.StoredAuth, key string) (creditsState, error) {
 		return state, nil
 	}
 
+	// 先确保当天签到积分已领，再读余额：签到包是 ent_usage 的权益包之一，
+	// 不先领的话余额会少一块，耗尽后的后台重探也救不回当天已冷却的账号。
+	ensureDailyCheckin(sa, key)
+
+	// 按该凭据的生效代理出网：走与 JSONClient 同一份连接池传输（短超时另配）。
+	// 生效代理为空 → trae.Transport 返回共享默认传输，语义与改造前一致。
 	client := &http.Client{
 		Timeout:   probeTimeout,
-		Transport: trae.SharedHTTPClient().Transport,
+		Transport: trae.Transport(trae.EffectiveProxy(nil, sa)),
 	}
 	data, errCall := trae.DoJSON(client, http.MethodPost, trae.UgHost+trae.EpEntUsage, []byte("{}"), func(r *http.Request) {
 		trae.UgHeaders(r, sa)

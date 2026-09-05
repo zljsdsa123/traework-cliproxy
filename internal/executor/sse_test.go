@@ -144,3 +144,52 @@ func TestBuildOpenAIChunkCarriesUsageOnFinish(t *testing.T) {
 		t.Error("usage not attached to finish chunk")
 	}
 }
+
+func TestCleanChunkJSONStripsEmptyDeltaFields(t *testing.T) {
+	chunk := `{"id":"x","object":"chat.completion.chunk","created":1,"model":"glm-5.3",` +
+		`"choices":[{"index":0,"delta":{"content":"","tool_calls":[],"function_call":null,"reasoning_content":"think"}}]}`
+	out := cleanChunkJSON(chunk)
+	if strings.Contains(out, "tool_calls") {
+		t.Errorf("empty tool_calls[] not stripped: %s", out)
+	}
+	if strings.Contains(out, "function_call") {
+		t.Errorf("null function_call not stripped: %s", out)
+	}
+	if strings.Contains(out, `"content":""`) {
+		t.Errorf("empty content not stripped: %s", out)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(out), &obj); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	delta := obj["choices"].([]any)[0].(map[string]any)["delta"].(map[string]any)
+	if delta["reasoning_content"] != "think" {
+		t.Errorf("real reasoning_content dropped: %v", delta)
+	}
+	if _, present := delta["content"]; present {
+		t.Errorf("empty content left in delta: %v", delta)
+	}
+}
+
+func TestCleanChunkJSONKeepsNonEmptyFields(t *testing.T) {
+	chunk := `{"id":"x","choices":[{"index":0,"delta":{"content":"hi",` +
+		`"tool_calls":[{"index":0,"function":{"name":"f","arguments":"{}"}}]}}]}`
+	out := cleanChunkJSON(chunk)
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(out), &obj); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	delta := obj["choices"].([]any)[0].(map[string]any)["delta"].(map[string]any)
+	if delta["content"] != "hi" {
+		t.Errorf("content = %v, want hi", delta["content"])
+	}
+	if _, ok := delta["tool_calls"]; !ok {
+		t.Error("non-empty tool_calls was stripped")
+	}
+}
+
+func TestCleanChunkJSONNonJSONPassthrough(t *testing.T) {
+	if out := cleanChunkJSON("not json"); out != "not json" {
+		t.Fatalf("non-JSON input modified: %s", out)
+	}
+}

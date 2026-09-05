@@ -46,6 +46,9 @@ func ParseAuth(raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, err
 	}
+	// 宿主在 parse 上带系统代理（全局 proxy-url）；捕获它供 executor 等
+	// 无 Host 的路径回退。parse 在每个凭据扫描/加载时都会跑，最早覆盖。
+	trae.CacheSystemProxy(req.Host.ProxyURL)
 	sa, err := trae.ParseStored(req.RawJSON)
 	if err != nil {
 		return wire.OKEnvelope(pluginapi.AuthParseResponse{Handled: false})
@@ -84,6 +87,15 @@ func ToAuthData(sa *trae.StoredAuth) pluginapi.AuthData {
 // open a local callback listener, build the login URL pointing at it, and
 // return URL + state for the host to open and poll.
 func StartLogin(raw []byte) ([]byte, error) {
+	// 请求体可空（测试/调用方可直接拉起登录）：仅当携带 JSON 时才解析。
+	var req pluginapi.AuthLoginStartRequest
+	if len(strings.TrimSpace(string(raw))) > 0 {
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+	}
+	trae.CacheSystemProxy(req.Host.ProxyURL)
+
 	machineID, err := randHex(16)
 	if err != nil {
 		return nil, fmt.Errorf("start_login: %w", err)
@@ -120,6 +132,7 @@ func PollLogin(raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, err
 	}
+	trae.CacheSystemProxy(req.Host.ProxyURL)
 	state := strings.TrimSpace(req.State)
 	if state == "" {
 		return nil, fmt.Errorf("poll: empty state")
@@ -145,7 +158,9 @@ func PollLogin(raw []byte) ([]byte, error) {
 	loginFlows.Delete(state)
 	flow.close()
 
-	sa, err := completeLogin(trae.SharedHTTPClient(), flow, cb)
+	// 登录期还没有凭据文件可带每凭据代理，出网走宿主系统代理
+	// （ExchangeToken / GetUserInfo）。系统代理为空 → JSONClient 回退共享默认。
+	sa, err := completeLogin(trae.JSONClient(req.Host.ProxyURL), flow, cb)
 	if err != nil {
 		return wire.OKEnvelope(pluginapi.AuthLoginPollResponse{Status: pluginapi.AuthLoginStatusError, Message: err.Error()})
 	}
@@ -211,11 +226,15 @@ func RefreshAuth(raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, err
 	}
+	trae.CacheSystemProxy(req.Host.ProxyURL)
 	sa, err := trae.ParseStored(req.StorageJSON)
 	if err != nil {
 		return nil, fmt.Errorf("refresh: %w", err)
 	}
-	res, err := trae.ExchangeToken(trae.SharedHTTPClient(), sa.Auth.RefreshToken)
+	// ExchangeToken 出网按该凭据的生效代理：请求元数据 proxy_url → 凭据文件
+	// 顶层 proxy_url → 系统代理。
+	proxy := trae.EffectiveProxy(req.Metadata, sa)
+	res, err := trae.ExchangeToken(trae.JSONClient(proxy), sa.Auth.RefreshToken)
 	if err != nil {
 		return nil, classifyExchangeError(err)
 	}

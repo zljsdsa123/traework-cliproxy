@@ -3,7 +3,27 @@
 把字节跳动 TRAE（Trae Work，SOLO CN）封装成 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（下称 CPA）的**原生动态插件**，注册为 `traework` provider。
 插件以 `-buildmode=c-shared` 编译成 `.dylib`/`.so`，由 CPA 宿主 dlopen 加载，通过 C ABI + JSON-RPC 双向通信。
 
-**当前里程碑（M3）**：登入 → 认证文件（auth provider：parse / login.start / login.poll / refresh）＋ 固定模型清单（model provider：`DeepSeek-V4-Flash-Official` / `glm-5.3-flash` / `glm-5.3`，1M 上下文）＋ **executor 对话转发**（chat-completions in/out，转发 /api/agent/v3/llm_utils_chat，SOLO 自定义 SSE ↔ OpenAI 流互转）＋ **积分追踪**（凭据卡片显示剩余积分，积分耗尽自动冷却换号）。
+**当前里程碑（M3）**：登入 → 认证文件（auth provider：parse / login.start / login.poll / refresh）＋ 固定模型清单（model provider：`DeepSeek-V4-Flash-Official` / `glm-5.3`，1M 上下文，默认 DeepSeek）＋ **executor 对话转发**（chat-completions in/out，转发 /api/agent/v3/llm_utils_chat，SOLO 自定义 SSE ↔ OpenAI 流互转）＋ **积分追踪**（凭据卡片显示剩余积分，积分耗尽自动冷却换号）。
+
+## 出站代理
+
+插件的 TRAE 上游出网（对话 / token 刷新 / 登录换 token / 积分探测）跟随 CPA 的代理语义，不再各自裸连：
+
+- **系统代理**：读宿主带 `Host` 的请求（auth.parse / login.* / refresh）上报的全局 `proxy-url`（CPA 配置 `proxy-url`）。executor 对话请求不带 `Host`，因此插件把它缓存在进程内作回退——宿主每次扫描/刷新凭据都会带来最新的系统代理。
+- **认证文件单独配置代理**：在凭据文件顶层加 `"proxy_url": "..."`（CPA 面板改 proxy_url 时也会写入同一个字段），该账号的对话 / 刷新 / 积分探测就单独走这个代理，覆盖系统代理。
+- **支持协议**：`http` / `https` / `socks5` / `socks5h`，用户名密码带在 URL 里（`socks5://user:pass@host:1080`）；`direct` 或 `none` 显式绕过全局与环境代理。解析与传输复用 CPA 自带的 `sdk/proxyutil`，与宿主其余出网路径同一套语义。
+- **优先级**：请求元数据 `proxy_url` → 凭据文件顶层 `proxy_url` → 系统代理 → 直连/继承环境代理。任一环节写 `direct`/`none` 即显式直连。
+- **失败即放行**：代理配置非法/不支持时回退默认直连并记日志，不会让一条坏代理把请求整条打断。
+
+```json
+// auths/trae-{uid}.json 顶层加一行即可让该账号走独立代理：
+{
+  "auth": { "...": "…" },
+  "account": { "uid": "…" },
+  "type": "traework",
+  "proxy_url": "socks5://127.0.0.1:1080"
+}
+```
 
 ## 积分追踪
 

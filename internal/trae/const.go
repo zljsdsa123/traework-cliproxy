@@ -60,6 +60,16 @@ const (
 	Function       = "solo_work_lite"
 )
 
+// 固定模型清单的 config_name（llm_utils_chat 接受的值，见
+// plugin.staticModels / executor.DefaultSOLOModel）。请求里的 model 会原样作为
+// model/config_name 上报上游，所以这些值必须与 plugin 广告给宿主的模型 id 一致。
+const (
+	// ModelDeepSeekFlash 是默认兜底模型（DeepSeek 1M 上下文，实测可用）。
+	ModelDeepSeekFlash = "DeepSeek-V4-Flash-Official"
+	// ModelGLM53 为 GLM-5.3（1M 上下文，实测可用）。
+	ModelGLM53 = "glm-5.3"
+)
+
 // 积分（额度）查询常量。UgHost 是 user-growth / 计费域，与 APIHost（oauth）和
 // AgentHost（对话）都不是同一个域；端点与报文取自 traework2api
 // internal/upstream/constants.go 与 cmd/credit，实测可用。
@@ -67,6 +77,15 @@ const (
 // EpEntUsage 返回账号的权益包列表：每个包带 credits_limit（额度上限）与
 // usage.credits_amount（已用），剩余 = limit - used。
 const EpEntUsage = "/trae/api/v2/pay/ide_user_ent_usage"
+
+// 签到（每日领积分）端点。TRAE 把签到包作为 user_entitlement_pack_list 里的一个
+// 权益包派发：先 status 看当天是否已签、签到是否可用（enable），未签才 claim。
+// 同属 user-growth 域：同 UgHost、同 UgHeaders、同 JSON client，取自 traework2api
+// internal/upstream/constants.go。
+const (
+	EpCheckinStatus = "/trae/api/v2/ug/checkin_credits/status"
+	EpCheckinClaim  = "/trae/api/v2/ug/checkin_credits/claim"
+)
 
 const defaultUgHost = "https://api.trae.cn"
 

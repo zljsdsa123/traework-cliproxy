@@ -45,7 +45,7 @@ func newRegistration() registration {
 }
 
 // staticModels 固定模型清单（与 workbuddy 的 staticModels 同构）。
-// 3 个模型全部 1M 上下文，来自动态拉取 get_detail_param 实测可用（config_name）。
+// 2 个模型全部 1M 上下文，来自动态拉取 get_detail_param 实测可用（config_name）。
 func staticModels() []pluginapi.ModelInfo {
 	const maxCompletionTokens int64 = 8192
 	const contextLength int64 = 1000000
@@ -53,9 +53,8 @@ func staticModels() []pluginapi.ModelInfo {
 		id   string
 		name string
 	}{
-		{"DeepSeek-V4-Flash-Official", "DeepSeek V4 Flash Official"},
-		{"glm-5.3-flash", "GLM-5.3 Flash"},
-		{"glm-5.3", "GLM-5.3"},
+		{trae.ModelDeepSeekFlash, "DeepSeek V4 Flash Official"},
+		{trae.ModelGLM53, "GLM-5.3"},
 	}
 	models := make([]pluginapi.ModelInfo, 0, len(specs))
 	for _, m := range specs {

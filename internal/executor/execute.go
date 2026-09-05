@@ -44,14 +44,16 @@ func Execute(raw []byte) ([]byte, error) {
 	if errQuota := quota.Gate(sa, req.AuthID); errQuota != nil {
 		return nil, errQuota
 	}
-	body := PrepareBody(requestBody(req))
+	// sanitizeClaudeTemplates 在 PrepareBody 之前跑（后者把 content 折叠成数组）。
+	body := PrepareBody(sanitizeClaudeTemplates(requestBody(req)))
+	proxy := trae.EffectiveProxy(req.AuthMetadata, sa)
 
 	httpReq, err := http.NewRequest(http.MethodPost, trae.AgentHost+trae.EpChat, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	trae.ChatHeaders(httpReq, sa, true)
-	resp, err := trae.SharedChatClient().Do(httpReq)
+	resp, err := trae.ChatClient(proxy).Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("http_error: %w", err)
 	}
@@ -90,14 +92,15 @@ func ExecuteStream(raw []byte) ([]byte, error) {
 	if errQuota := quota.Gate(sa, req.AuthID); errQuota != nil {
 		return nil, errQuota
 	}
-	body := PrepareBody(requestBody(req.ExecutorRequest))
+	body := PrepareBody(sanitizeClaudeTemplates(requestBody(req.ExecutorRequest)))
+	proxy := trae.EffectiveProxy(req.AuthMetadata, sa)
 
 	headers := streamHeaders()
 	sseFramed := clientNeedsSSEFrame(req.Metadata)
 
 	// No async stream id → fall back to synchronous chunk collection.
 	if req.StreamID == "" {
-		chunks, errCollect := collectSOLOStream(body, sa, sseFramed, req.Model, req.AuthID)
+		chunks, errCollect := collectSOLOStream(body, sa, proxy, sseFramed, req.Model, req.AuthID)
 		if errCollect != nil {
 			return nil, errCollect
 		}
@@ -113,7 +116,7 @@ func ExecuteStream(raw []byte) ([]byte, error) {
 		return nil, err
 	}
 	trae.ChatHeaders(httpReq, sa, true)
-	resp, errDo := trae.SharedChatClient().Do(httpReq)
+	resp, errDo := trae.ChatClient(proxy).Do(httpReq)
 	if errDo != nil {
 		return nil, fmt.Errorf("http_error: %w", errDo)
 	}
@@ -214,13 +217,13 @@ func pumpSOLOStream(resp *http.Response, streamID string, sseFramed bool, model 
 
 // collectSOLOStream is the synchronous fallback (no async stream id): drain the
 // upstream, convert each SOLO event to an OpenAI chunk, return them as a slice.
-func collectSOLOStream(body []byte, sa *trae.StoredAuth, sseFramed bool, model, authID string) ([]pluginapi.ExecutorStreamChunk, error) {
+func collectSOLOStream(body []byte, sa *trae.StoredAuth, proxy string, sseFramed bool, model, authID string) ([]pluginapi.ExecutorStreamChunk, error) {
 	httpReq, err := http.NewRequest(http.MethodPost, trae.AgentHost+trae.EpChat, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	trae.ChatHeaders(httpReq, sa, true)
-	resp, err := trae.SharedChatClient().Do(httpReq)
+	resp, err := trae.ChatClient(proxy).Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("http_error: %w", err)
 	}
@@ -238,6 +241,7 @@ func collectSOLOStream(body []byte, sa *trae.StoredAuth, sseFramed bool, model, 
 	var chunks []pluginapi.ExecutorStreamChunk
 	var pendingUsage map[string]any
 	emit := func(chunk []byte) error {
+		chunk = []byte(cleanChunkJSON(string(chunk)))
 		if sseFramed {
 			chunk = append([]byte("data: "), chunk...)
 		}
@@ -281,6 +285,7 @@ func collectSOLOStream(body []byte, sa *trae.StoredAuth, sseFramed bool, model, 
 }
 
 func emitChunk(streamID string, chunk []byte, sseFramed bool) error {
+	chunk = []byte(cleanChunkJSON(string(chunk)))
 	if sseFramed {
 		chunk = append([]byte("data: "), chunk...)
 	}

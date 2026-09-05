@@ -2,11 +2,12 @@ package executor
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
 func TestPrepareBodySetsSOLOMapping(t *testing.T) {
-	in := `{"model":"glm-5.3-flash","messages":[{"role":"user","content":"hi"}],"stream":false,"tools":[]}`
+	in := `{"model":"DeepSeek-V4-Flash-Official","messages":[{"role":"user","content":"hi"}],"stream":false,"tools":[]}`
 	out := PrepareBody([]byte(in))
 	if string(out) == in {
 		t.Fatal("PrepareBody returned input unchanged")
@@ -21,8 +22,8 @@ func TestPrepareBodySetsSOLOMapping(t *testing.T) {
 	if obj["function"] != "solo_work_lite" {
 		t.Errorf("function = %v, want solo_work_lite", obj["function"])
 	}
-	if obj["config_name"] != "glm-5.3-flash" || obj["model"] != "glm-5.3-flash" {
-		t.Errorf("config_name/model = %v/%v, want glm-5.3-flash", obj["config_name"], obj["model"])
+	if obj["config_name"] != "DeepSeek-V4-Flash-Official" || obj["model"] != "DeepSeek-V4-Flash-Official" {
+		t.Errorf("config_name/model = %v/%v, want DeepSeek-V4-Flash-Official", obj["config_name"], obj["model"])
 	}
 	msgs := obj["messages"].([]any)
 	m0 := msgs[0].(map[string]any)
@@ -126,5 +127,79 @@ func TestPrepareBodyKeysUnchanged(t *testing.T) {
 	part := content[0].(map[string]any)
 	if part["type"] != "text" || part["text"] != "hi" {
 		t.Fatalf("array content was not passed through: %v", part)
+	}
+}
+
+const claudeIdentity = "You are Claude Code, Anthropic's official CLI for Claude."
+const claudeGitLine = "Main branch (you will usually use this for PRs)"
+
+func TestSanitizeClaudeTemplatesStringContent(t *testing.T) {
+	in := `{"model":"glm-5.3","messages":[` +
+		`{"role":"system","content":"` + claudeIdentity + `"},` +
+		`{"role":"user","content":"hi"}]}`
+	out := string(sanitizeClaudeTemplates([]byte(in)))
+	if strings.Contains(out, "CLI for Claude.") {
+		t.Errorf("identity phrase not rewritten: %s", out)
+	}
+	if !strings.Contains(out, "CLI tool for Claude.") {
+		t.Errorf("rewritten identity missing: %s", out)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(out), &obj); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	msgs := obj["messages"].([]any)
+	if got := msgs[1].(map[string]any)["content"].(string); got != "hi" {
+		t.Errorf("user message changed: %q", got)
+	}
+}
+
+func TestSanitizeClaudeTemplatesArrayContent(t *testing.T) {
+	text := claudeIdentity + " " + claudeGitLine
+	in := `{"model":"glm-5.3","messages":[{"role":"system","content":[{"type":"text","text":"` + text + `"}]}]}`
+	out := string(sanitizeClaudeTemplates([]byte(in)))
+	if strings.Contains(out, claudeIdentity) || strings.Contains(out, claudeGitLine) {
+		t.Errorf("blocked phrases survived array rewrite: %s", out)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(out), &obj); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	part := obj["messages"].([]any)[0].(map[string]any)["content"].([]any)[0].(map[string]any)
+	if !strings.Contains(part["text"].(string), "Default branch (you will usually use this for PRs)") {
+		t.Errorf("git line not rewritten: %v", part["text"])
+	}
+}
+
+func TestSanitizeClaudeTemplatesNoMatchReturnsInput(t *testing.T) {
+	in := []byte(`{"model":"glm-5.3","messages":[{"role":"user","content":"hi"}]}`)
+	if out := sanitizeClaudeTemplates(in); string(out) != string(in) {
+		t.Fatalf("no-match body was re-marshaled: %s", out)
+	}
+}
+
+func TestSanitizeClaudeTemplatesNonJSONPassthrough(t *testing.T) {
+	in := []byte("not json")
+	if out := sanitizeClaudeTemplates(in); string(out) != string(in) {
+		t.Fatalf("non-JSON body was modified: %s", out)
+	}
+}
+
+// Sanitize must run before PrepareBody: PrepareBody folds content into the SOLO
+// array shape, and only the sanitizer can touch the text inside the parts.
+func TestSanitizeRunsBeforePrepareBody(t *testing.T) {
+	in := `{"model":"glm-5.3","messages":[{"role":"system","content":"` + claudeIdentity + `"}]}`
+	out := PrepareBody(sanitizeClaudeTemplates([]byte(in)))
+	var obj map[string]any
+	if err := json.Unmarshal(out, &obj); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	part := obj["messages"].([]any)[0].(map[string]any)["content"].([]any)[0].(map[string]any)
+	text := part["text"].(string)
+	if !strings.Contains(text, "CLI tool for Claude.") {
+		t.Errorf("rewritten phrase did not survive PrepareBody: %v", text)
+	}
+	if strings.Contains(text, "CLI for Claude.") {
+		t.Errorf("blocked phrase leaked into SOLO body: %v", text)
 	}
 }

@@ -208,6 +208,53 @@ func buildOpenAIChunk(id string, created int64, model string, delta map[string]a
 	return out
 }
 
+// cleanChunkJSON strips empty-valued fields (null/""/[]/{}) from a chunk's
+// choice deltas, so strict cross-format translators (the Anthropic message
+// protocol Claude Code uses, via CPA) don't trip on empty fields SOLO may echo,
+// e.g. {"tool_calls":[],"content":""}. Ported from workbuddy-cliproxy
+// cleanChunkJSON minus the credit extraction (TRAE usage carries tokens only).
+// Returns the input unchanged when it isn't JSON or has nothing to clean.
+func cleanChunkJSON(s string) string {
+	var obj map[string]any
+	if json.Unmarshal([]byte(s), &obj) != nil {
+		return s
+	}
+	if choices, ok := obj["choices"].([]any); ok {
+		for _, c := range choices {
+			choice, ok := c.(map[string]any)
+			if !ok {
+				continue
+			}
+			if delta, ok := choice["delta"].(map[string]any); ok {
+				for k, v := range delta {
+					if isEmptyValue(v) {
+						delete(delta, k)
+					}
+				}
+			}
+		}
+	}
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return s
+	}
+	return string(out)
+}
+
+func isEmptyValue(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return true
+	case string:
+		return x == ""
+	case []any:
+		return len(x) == 0
+	case map[string]any:
+		return len(x) == 0
+	}
+	return false
+}
+
 // aggregateSOLO 读取完整 SOLO SSE，聚合 response + reasoning + tool_calls + usage，
 // 产出单个 OpenAI chat.completion（executor 非流式路径）。event:error 返回
 // *soloStreamError。

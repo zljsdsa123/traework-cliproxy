@@ -200,12 +200,18 @@ func TestCreditsKeyPrefersAuthID(t *testing.T) {
 // --- probe --------------------------------------------------------------- //
 
 // stubUsageAPI points trae.UgHost at a test server and returns a counter of the
-// requests it served.
+// balance (ide_user_ent_usage) requests it served. A probe now performs the daily
+// check-in call first, so counting every request would make the collapse test see
+// 2 upstream calls; scoping the counter to the balance read keeps it proving that
+// concurrent probes collapse onto a single probe. The handler still answers every
+// path the caller's flow issues (check-in status/claim included).
 func stubUsageAPI(t *testing.T, handler http.HandlerFunc) *int32 {
 	t.Helper()
 	var calls int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&calls, 1)
+		if r.URL.Path == trae.EpEntUsage {
+			atomic.AddInt32(&calls, 1)
+		}
 		handler(w, r)
 	}))
 	oldHost := trae.UgHost

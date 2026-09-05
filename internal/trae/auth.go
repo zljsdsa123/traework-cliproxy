@@ -11,10 +11,24 @@ import (
 // traework2api's nested trae-{uid}.json. Note is the human-readable balance
 // summary surfaced on the management panel's credential card (written by
 // internal/quota); it round-trips through host metadata.
+//
+// CPA merges its host-managed metadata as top-level keys of this same document,
+// so a credential routed through its own proxy carries "proxy_url" here. The
+// field is captured on parse so every outbound leg for the credential can be
+// routed through the same proxy the management panel shows.
 type StoredAuth struct {
-	Auth    StoredTokens  `json:"auth"`
-	Account StoredAccount `json:"account"`
-	Note    string        `json:"note,omitempty"`
+	Auth     StoredTokens  `json:"auth"`
+	Account  StoredAccount `json:"account"`
+	Note     string        `json:"note,omitempty"`
+	ProxyURL string        `json:"proxy_url,omitempty"`
+
+	// RawDoc is the exact credential document the host handed to this process.
+	// StoredAuth is only a projection of it: host-managed top-level fields
+	// ("type", "disabled", "priority", …) live in the document but not in this
+	// struct. Keeping the original lets persistNote rewrite just the "note"
+	// field and leave everything else intact, instead of re-marshaling a bare
+	// struct and wiping fields it does not model.
+	RawDoc json.RawMessage `json:"-"`
 }
 
 type StoredTokens struct {
@@ -64,5 +78,6 @@ func ParseStored(raw []byte) (*StoredAuth, error) {
 	if strings.TrimSpace(sa.Auth.AccessToken) == "" {
 		return nil, fmt.Errorf("parse_error: missing accessToken")
 	}
+	sa.RawDoc = append(json.RawMessage(nil), raw...)
 	return &sa, nil
 }

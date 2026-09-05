@@ -3,6 +3,7 @@ package executor
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -370,5 +371,135 @@ func TestExecutorRequestFieldNames(t *testing.T) {
 	raw := executorRequest("glm-5.3", openAIPayload(), "")
 	if !strings.Contains(string(raw), `"AuthID"`) || !strings.Contains(string(raw), `"StorageJSON"`) {
 		t.Fatalf("unexpected request JSON: %s", raw)
+	}
+}
+
+// withRequestPath re-marshals an executorRequest raw with a different entry path,
+// so tests can exercise the cross-format (Anthropic message) framing path.
+func withRequestPath(raw []byte, path string) []byte {
+	var req streamRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		panic(err)
+	}
+	req.Metadata = map[string]any{"request_path": path}
+	out, _ := json.Marshal(req)
+	return out
+}
+
+func TestExecuteStreamMessageProtocolFramesChunks(t *testing.T) {
+	srv := newSoloServer(t, sseHandler(soloSSE))
+	defer srv.Close()
+
+	// Claude Code 走 Anthropic message 协议：request_path=/v1/messages，逐 chunk
+	// 必须自带 data: 前缀（chat-completions 直通才会由宿主补前缀）。
+	out, err := ExecuteStream(withRequestPath(executorRequest("glm-5.3", openAIPayload(), ""), "/v1/messages"))
+	if err != nil {
+		t.Fatalf("ExecuteStream: %v", err)
+	}
+	env := unwrapEnvelope(t, out)
+	if !env.OK {
+		t.Fatalf("envelope not ok: %s", out)
+	}
+	var resp streamResponse
+	if err := json.Unmarshal(env.Result, &resp); err != nil {
+		t.Fatalf("response parse: %v", err)
+	}
+	if len(resp.Chunks) != 3 {
+		t.Fatalf("chunks = %d, want 3", len(resp.Chunks))
+	}
+	for i, c := range resp.Chunks {
+		if !strings.HasPrefix(string(c.Payload), "data: ") {
+			t.Errorf("chunk[%d] not SSE framed: %q", i, c.Payload)
+		}
+		var first map[string]any
+		trimmed := strings.TrimPrefix(string(c.Payload), "data: ")
+		if err := json.Unmarshal([]byte(trimmed), &first); err != nil {
+			t.Fatalf("framed chunk[%d] is not valid JSON: %v", i, err)
+		}
+	}
+}
+
+func TestExecuteStreamAsyncMessageProtocolEmitsFramed(t *testing.T) {
+	srv := newSoloServer(t, sseHandler(soloSSE))
+	defer srv.Close()
+
+	rec := newHostRecorder()
+	hostrpc.SetTransport(rec.call)
+
+	out, err := ExecuteStream(withRequestPath(executorRequest("glm-5.3", openAIPayload(), "stream-msg"), "/v1/messages"))
+	if err != nil {
+		t.Fatalf("ExecuteStream: %v", err)
+	}
+	env := unwrapEnvelope(t, out)
+	if !env.OK {
+		t.Fatalf("envelope not ok: %s", out)
+	}
+	select {
+	case <-rec.closedCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stream was never closed by pump")
+	}
+	for i, p := range rec.snapshot() {
+		if !strings.HasPrefix(p, "data: ") {
+			t.Errorf("emit[%d] not SSE framed: %q", i, p)
+		}
+	}
+}
+
+func TestExecuteStreamCleansEmptyToolCallsChunk(t *testing.T) {
+	stream := "event:output\n" +
+		"data:{\"response\":\"hi\",\"tool_calls\":[]}\n\n" +
+		"event:done\n" +
+		"data:{\"finish_reason\":\"stop\"}\n\n"
+	srv := newSoloServer(t, sseHandler(stream))
+	defer srv.Close()
+
+	out, err := ExecuteStream(executorRequest("glm-5.3", openAIPayload(), ""))
+	if err != nil {
+		t.Fatalf("ExecuteStream: %v", err)
+	}
+	env := unwrapEnvelope(t, out)
+	if !env.OK {
+		t.Fatalf("envelope not ok: %s", out)
+	}
+	var resp streamResponse
+	if err := json.Unmarshal(env.Result, &resp); err != nil {
+		t.Fatalf("response parse: %v", err)
+	}
+	if len(resp.Chunks) != 2 {
+		t.Fatalf("chunks = %d, want 2", len(resp.Chunks))
+	}
+	var first map[string]any
+	if err := json.Unmarshal(resp.Chunks[0].Payload, &first); err != nil {
+		t.Fatalf("chunk[0] parse: %v", err)
+	}
+	delta := first["choices"].([]any)[0].(map[string]any)["delta"].(map[string]any)
+	if delta["content"] != "hi" {
+		t.Errorf("delta.content = %v, want hi", delta["content"])
+	}
+	if _, has := delta["tool_calls"]; has {
+		t.Errorf("empty tool_calls[] not cleaned before emit: %v", delta)
+	}
+}
+
+func TestExecuteStreamSanitizesClaudeTemplatesUpstream(t *testing.T) {
+	var gotUpstream string
+	srv := newSoloServer(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		gotUpstream = string(body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(soloSSE))
+	})
+	defer srv.Close()
+
+	payload := []byte(`{"model":"glm-5.3","messages":[{"role":"system","content":"` + claudeIdentity + `"}],"stream":true}`)
+	if _, err := ExecuteStream(executorRequest("glm-5.3", payload, "")); err != nil {
+		t.Fatalf("ExecuteStream: %v", err)
+	}
+	if !strings.Contains(gotUpstream, "CLI tool for Claude.") {
+		t.Errorf("rewritten identity not sent upstream: %s", gotUpstream)
+	}
+	if strings.Contains(gotUpstream, "CLI for Claude.") {
+		t.Errorf("blocked identity leaked upstream: %s", gotUpstream)
 	}
 }
