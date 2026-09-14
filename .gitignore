@@ -12,3 +12,6 @@ config.json
 
 # 本地状态
 .DS_Store
+# IDE 与脚本缓存
+.idea/
+__pycache__/

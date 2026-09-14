@@ -78,15 +78,6 @@ const (
 // usage.credits_amount（已用），剩余 = limit - used。
 const EpEntUsage = "/trae/api/v2/pay/ide_user_ent_usage"
 
-// 签到（每日领积分）端点。TRAE 把签到包作为 user_entitlement_pack_list 里的一个
-// 权益包派发：先 status 看当天是否已签、签到是否可用（enable），未签才 claim。
-// 同属 user-growth 域：同 UgHost、同 UgHeaders、同 JSON client，取自 traework2api
-// internal/upstream/constants.go。
-const (
-	EpCheckinStatus = "/trae/api/v2/ug/checkin_credits/status"
-	EpCheckinClaim  = "/trae/api/v2/ug/checkin_credits/claim"
-)
-
 const defaultUgHost = "https://api.trae.cn"
 
 // UgHost is the user-growth / billing host. A var (not a const) so tests can

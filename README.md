@@ -29,7 +29,7 @@
 
 余额取自 TRAE 的 `ide_user_ent_usage` 接口，策略如下：
 
-- **余额来源**：`POST https://api.trae.cn/trae/api/v2/pay/ide_user_ent_usage`，把各权益包的 `credits_limit - usage.credits_amount` 求和。多个包（月度套餐 + 签到包）叠加，全部用尽才算耗尽。
+- **余额来源**：`POST https://api.trae.cn/trae/api/v2/pay/ide_user_ent_usage`，把各权益包的 `credits_limit - usage.credits_amount` 求和。多个包（月度套餐 + 赠送包）叠加，全部用尽才算耗尽。
 - **查询时机**：token 刷新时、登录成功时，以及请求进来发现缓存过期时（TTL 6h）。没有后台定时器 —— 探测是懒触发的。
 - **展示**：写进凭据的 `note` 字段（`剩余积分 980.70`），经 `host.auth.save` 落盘到各自的 `trae-{uid}.json`，CPA 管理面板的凭据卡片直接显示。
 - **耗尽处理**：探到 0，或上游报 SOLO 业务码 1005（plan 权益不足）/ HTTP 402 / 429 → 本地冷却 30 分钟并向宿主返回 429，宿主据此换号；冷却期满自动重新探测，充值或月度重置后自行恢复。

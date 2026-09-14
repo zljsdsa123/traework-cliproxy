@@ -13,7 +13,7 @@ import (
 )
 
 // sampleEntUsage is a real ide_user_ent_usage response: a monthly plan pack with
-// 19.3 of its 1000 credits spent, stacked with a 100-credit checkin pack.
+// 19.3 of its 1000 credits spent, stacked with a 100-credit bonus pack.
 const sampleEntUsage = `{
   "is_credits_billing": true,
   "user_entitlement_pack_list": [
@@ -200,11 +200,9 @@ func TestCreditsKeyPrefersAuthID(t *testing.T) {
 // --- probe --------------------------------------------------------------- //
 
 // stubUsageAPI points trae.UgHost at a test server and returns a counter of the
-// balance (ide_user_ent_usage) requests it served. A probe now performs the daily
-// check-in call first, so counting every request would make the collapse test see
-// 2 upstream calls; scoping the counter to the balance read keeps it proving that
-// concurrent probes collapse onto a single probe. The handler still answers every
-// path the caller's flow issues (check-in status/claim included).
+// balance (ide_user_ent_usage) requests it served. Scoping the counter to the
+// balance read keeps it proving that concurrent probes collapse onto a single
+// probe.
 func stubUsageAPI(t *testing.T, handler http.HandlerFunc) *int32 {
 	t.Helper()
 	var calls int32

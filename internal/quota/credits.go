@@ -11,9 +11,6 @@
 // reports a per-request credit cost in each SSE chunk. TRAE's token_usage event
 // carries token counts only (no credit figure), so there is nothing to debit
 // from and the balance here moves only when the billing API is probed.
-//
-// probeCredits 在真正读余额前会先做当日签到（见 checkin.go）：TRAE 每天签到派发
-// 一个签到包进权益包列表，先领再读才拿得到当天全部可用积分。
 package quota
 
 import (
@@ -30,7 +27,7 @@ import (
 const (
 	// cooldown is how long a credential stays locally exhausted once its
 	// credits run out. The usage API exposes no reset timestamp (monthly packs
-	// renew on the account's own cycle, and checkin credits land daily), so we
+	// renew on the account's own cycle), so we
 	// re-probe the balance on this cadence instead of waiting for a
 	// provider-declared recovery time.
 	cooldown = 30 * time.Minute
@@ -148,16 +145,12 @@ func creditsProbeLock(key string) *sync.Mutex {
 	return mu
 }
 
-// ResetForTest clears the process-wide credits and check-in caches. Tests only:
-// the caches are keyed by AuthID and outlive any single test, so shared keys
+// ResetForTest clears the process-wide credits cache. Tests only:
+// the cache is keyed by AuthID and outlive any single test, so shared keys
 // would leak state between cases.
 func ResetForTest() {
 	creditsByAuth.Range(func(key, _ any) bool {
 		creditsByAuth.Delete(key)
-		return true
-	})
-	checkinByAuth.Range(func(key, _ any) bool {
-		checkinByAuth.Delete(key)
 		return true
 	})
 }
@@ -179,7 +172,7 @@ type entUsageResponse struct {
 
 // totalRemainingCredits sums the usable balance across a user's entitlement
 // packs, and reports how many packs carried a quota at all. Packs stack (a
-// monthly plan plus checkin/bonus packs), so a credential is only exhausted once
+// monthly plan plus bonus packs), so a credential is only exhausted once
 // every pack is.
 //
 // credits_limit is the pack ceiling and usage.credits_amount is what has been
@@ -222,10 +215,6 @@ func probeCredits(sa *trae.StoredAuth, key string) (creditsState, error) {
 	if state, ok := loadCreditsState(key); ok && !state.stale(time.Now()) {
 		return state, nil
 	}
-
-	// 先确保当天签到积分已领，再读余额：签到包是 ent_usage 的权益包之一，
-	// 不先领的话余额会少一块，耗尽后的后台重探也救不回当天已冷却的账号。
-	ensureDailyCheckin(sa, key)
 
 	// 按该凭据的生效代理出网：走与 JSONClient 同一份连接池传输（短超时另配）。
 	// 生效代理为空 → trae.Transport 返回共享默认传输，语义与改造前一致。
