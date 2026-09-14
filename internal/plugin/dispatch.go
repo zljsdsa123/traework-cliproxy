@@ -41,6 +41,8 @@ func HandleMethod(method string, request []byte) ([]byte, error) {
 		return executor.Execute(request)
 	case pluginabi.MethodExecutorExecuteStream:
 		return executor.ExecuteStream(request)
+	case pluginabi.MethodExecutorCountTokens:
+		return executor.CountTokens(request)
 	default:
 		// Model/executor methods are not advertised by the capability set, so
 		// the host must not call them; anything else is unknown.
