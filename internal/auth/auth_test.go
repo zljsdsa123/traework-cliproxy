@@ -72,6 +72,40 @@ func TestToAuthData(t *testing.T) {
 	}
 }
 
+// TestToAuthDataPublishesRefreshContract pins the host contract this plugin was
+// silently violating: the host's refresh machinery reads only Metadata, never the
+// nested StorageJSON. Dropping any of these keys disables refresh for every
+// traework credential — no 401 retry (authHasRefreshCredential) and no proactive
+// scheduling (shouldRefresh) — and the account dies with its access token.
+func TestToAuthDataPublishesRefreshContract(t *testing.T) {
+	sa := &trae.StoredAuth{
+		Auth: trae.StoredTokens{
+			AccessToken:  "at",
+			RefreshToken: "rt",
+			ExpiresAt:    1893456000,
+		},
+		Account: trae.StoredAccount{UID: "u1"},
+	}
+	d := ToAuthData(sa)
+
+	// authHasRefreshCredential accepts either spelling; publish the canonical one.
+	if got, _ := d.Metadata["refresh_token"].(string); got != "rt" {
+		t.Fatalf("metadata refresh_token = %v, want rt (host gates refresh on it)", d.Metadata["refresh_token"])
+	}
+	if got, _ := d.Metadata["access_token"].(string); got != "at" {
+		t.Fatalf("metadata access_token = %v, want at", d.Metadata["access_token"])
+	}
+	// expires_at must stay an integer: the host's parseTimeValue reads int64 as
+	// Unix seconds, but a string only via explicit layouts/ParseInt.
+	if got, ok := d.Metadata["expires_at"].(int64); !ok || got != 1893456000 {
+		t.Fatalf("metadata expires_at = %#v, want int64(1893456000)", d.Metadata["expires_at"])
+	}
+	// refresh_interval_seconds drives the proactive refresh ahead of expiry.
+	if got, ok := d.Metadata["refresh_interval_seconds"].(int); !ok || got != trae.RefreshLead {
+		t.Fatalf("metadata refresh_interval_seconds = %#v, want %d", d.Metadata["refresh_interval_seconds"], trae.RefreshLead)
+	}
+}
+
 func TestToAuthDataNoUID(t *testing.T) {
 	sa := &trae.StoredAuth{Auth: trae.StoredTokens{AccessToken: "at"}}
 	d := ToAuthData(sa)

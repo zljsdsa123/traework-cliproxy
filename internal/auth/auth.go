@@ -59,9 +59,39 @@ func ParseAuth(raw []byte) ([]byte, error) {
 // ToAuthData converts a StoredAuth into the AuthData the host persists. The
 // per-uid FileName gives one file per account; Metadata["type"] is what the
 // host uses to route the file back to this provider on scan.
+//
+// The token fields are published into Metadata as well as StorageJSON, because
+// the host's refresh machinery reads *only* Metadata — the plugin's nested
+// {auth:{accessToken,refreshToken}} storage is opaque to it. Without these keys
+// the host silently declines to refresh a traework credential:
+//
+//   - authHasRefreshCredential() (conductor_refresh.go) returns false, so the
+//     401 retry in tryRefreshAfterUnauthorized never calls AuthProvider.Refresh.
+//     The request fails over to another provider instead, and the credential's
+//     access token is never renewed.
+//   - shouldRefresh() / nextRefreshCheckAt() find neither a refresh lead (the
+//     host's provider registry has no entry for traework) nor an interval, so
+//     the credential is never even scheduled for refresh.
+//
+// With refresh_token present the 401 retry works; with access_token + expires_at
+// the host can read the expiry (it JWT-decodes access_token, and expires_at is
+// one of its expireKeys), and refresh_interval_seconds turns the lead into a
+// proactive refresh *before* the token dies — which is the case that matters,
+// since TRAE rejects an expired token outright.
+//
+// mergedStorageJSON folds these back into the credential file's top level; the
+// nested "auth" object stays authoritative for the plugin (ParseStored ignores
+// unknown top-level keys, and the host skips token payload keys when merging
+// user metadata).
 func ToAuthData(sa *trae.StoredAuth) pluginapi.AuthData {
 	storage, _ := json.Marshal(sa)
-	metadata := map[string]any{"type": trae.ProviderName}
+	metadata := map[string]any{
+		"type":                     trae.ProviderName,
+		"access_token":             sa.Auth.AccessToken,
+		"refresh_token":            sa.Auth.RefreshToken,
+		"expires_at":               sa.Auth.ExpiresAt,
+		"refresh_interval_seconds": trae.RefreshLead,
+	}
 	if n := strings.TrimSpace(sa.Note); n != "" {
 		metadata["note"] = n
 	}
