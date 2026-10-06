@@ -32,7 +32,7 @@ func TestModelStatic(t *testing.T) {
 		t.Fatalf("provider = %q, want %q", resp.Provider, trae.ProviderName)
 	}
 
-	want := []string{trae.ModelDeepSeekFlash, trae.ModelGLM53}
+	want := []string{trae.ModelDeepSeekFlash, trae.ModelDeepSeekV41Flash, trae.ModelGLM53}
 	if len(resp.Models) != len(want) {
 		t.Fatalf("got %d models, want %d: %+v", len(resp.Models), len(want), resp.Models)
 	}

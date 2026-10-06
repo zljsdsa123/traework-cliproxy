@@ -29,7 +29,7 @@ func newRegistration() registration {
 		SchemaVersion: pluginabi.SchemaVersion,
 		Metadata: pluginapi.Metadata{
 			Name:             trae.ProviderName,
-			Version:          "0.1.0",
+			Version:          "0.1.1",
 			Author:           "zljsdsa123",
 			GitHubRepository: "https://github.com/zljsdsa123/traework-cliproxy",
 		},
@@ -45,7 +45,7 @@ func newRegistration() registration {
 }
 
 // staticModels 固定模型清单（与 workbuddy 的 staticModels 同构）。
-// 2 个模型全部 1M 上下文，来自动态拉取 get_detail_param 实测可用（config_name）。
+// 3 个模型全部 1M 上下文，来自动态拉取 get_detail_param 实测可用（config_name）。
 func staticModels() []pluginapi.ModelInfo {
 	const maxCompletionTokens int64 = 8192
 	const contextLength int64 = 1000000
@@ -54,6 +54,7 @@ func staticModels() []pluginapi.ModelInfo {
 		name string
 	}{
 		{trae.ModelDeepSeekFlash, "DeepSeek V4 Flash Official"},
+		{trae.ModelDeepSeekV41Flash, "DeepSeek V4.1 Flash"},
 		{trae.ModelGLM53, "GLM-5.3"},
 	}
 	models := make([]pluginapi.ModelInfo, 0, len(specs))

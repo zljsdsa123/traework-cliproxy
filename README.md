@@ -3,7 +3,7 @@
 把字节跳动 TRAE（Trae Work，SOLO CN）封装成 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（下称 CPA）的**原生动态插件**，注册为 `traework` provider。
 插件以 `-buildmode=c-shared` 编译成 `.dylib`/`.so`，由 CPA 宿主 dlopen 加载，通过 C ABI + JSON-RPC 双向通信。
 
-**当前里程碑（M3）**：登入 → 认证文件（auth provider：parse / login.start / login.poll / refresh）＋ 固定模型清单（model provider：`DeepSeek-V4-Flash-Official` / `glm-5.3`，1M 上下文，默认 DeepSeek）＋ **executor 对话转发**（chat-completions in/out，转发 /api/agent/v3/llm_utils_chat，SOLO 自定义 SSE ↔ OpenAI 流互转）＋ **积分追踪**（凭据卡片显示剩余积分，积分耗尽自动冷却换号）。
+**当前里程碑（M3）**：登入 → 认证文件（auth provider：parse / login.start / login.poll / refresh）＋ 固定模型清单（model provider：`DeepSeek-V4-Flash-Official` / `deepseek-v4.1-flash` / `glm-5.3`，1M 上下文，默认 DeepSeek）＋ **executor 对话转发**（chat-completions in/out，转发 /api/agent/v3/llm_utils_chat，SOLO 自定义 SSE ↔ OpenAI 流互转）＋ **积分追踪**（凭据卡片显示剩余积分，积分耗尽自动冷却换号）。
 
 ## 出站代理
 

@@ -19,7 +19,7 @@ const (
 
 	// ClientID is the TRAE SOLO stable oauth client id.
 	ClientID      = "en1oxy7wnw8j9n"
-	AppVersion    = "0.1.62"
+	AppVersion    = "0.1.69"
 	PluginVersion = "2.3.79943"
 
 	// AuthorizeHost/Path is the browser login page.
@@ -43,18 +43,32 @@ const (
 	// DefaultTokenLifetime is the fallback when an exchange omits a usable
 	// expiry (login.sh uses 1209600 = 14 days).
 	DefaultTokenLifetime = 14 * 24 * 3600
+
+	// RefreshLead is how far ahead of the access token's expiry the credential is
+	// refreshed. TRAE's chat API rejects an expired token outright, and the host
+	// only reaches the executor's Refresh through a 401 retry — so the token has to
+	// be renewed *before* it dies, not after. The host's auto-refresh scheduler
+	// reads this back from the credential (Metadata["refresh_interval_seconds"],
+	// published by auth.ToAuthData) and refreshes once the remaining lifetime
+	// drops to it, which bounds the lead window to "at most one scheduler tick
+	// late" (the loop checks every 5s; the host's own tick is 15m).
+	//
+	// 10h against TRAE's 14-day token is deliberately conservative: it costs one
+	// exchange per ~13.5 days and leaves a wide margin for a laptop that sleeps
+	// through the due time.
+	RefreshLead = 10 * 3600
 )
 
 // llm_utils_chat / get_detail_param 常量（取自 traework2api internal/upstream，
-// 实测可用，禁止改动）。注意与上方的 AppVersion（登录/oauth 用）区分：
-// IdeVersion 是 SOLO 对话接口声明的 IDE 版本。
+// 实测可用，禁止改动）。IdeVersion 为 SOLO 对话接口声明的 IDE 版本；当前与
+// AppVersion（登录/oauth 用）统一为同一版本号。
 const (
 	EpChat           = "/api/agent/v3/llm_utils_chat"
 	EpGetDetailParam = "/api/ide/v1/get_detail_param"
 
 	IdeAppID       = "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8"
-	IdeVersion     = "0.1.43"
-	IdeVersionCode = "20260716"
+	IdeVersion     = "0.1.69"
+	IdeVersionCode = "20260920"
 	DeviceBrand    = "83DG"
 	OSVersion      = "Windows 11 Pro"
 	Function       = "solo_work_lite"
@@ -66,6 +80,8 @@ const (
 const (
 	// ModelDeepSeekFlash 是默认兜底模型（DeepSeek 1M 上下文，实测可用）。
 	ModelDeepSeekFlash = "DeepSeek-V4-Flash-Official"
+	// ModelDeepSeekV41Flash 为 DeepSeek-V4.1-Flash（1M 上下文，实测可用）。
+	ModelDeepSeekV41Flash = "deepseek-v4.1-flash"
 	// ModelGLM53 为 GLM-5.3（1M 上下文，实测可用）。
 	ModelGLM53 = "glm-5.3"
 )

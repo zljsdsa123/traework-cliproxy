@@ -18,7 +18,7 @@
   Authorization: Cloud-IDE-JWT <accessToken>
   X-User-Region: CN
   X-Device-Id:  <deviceId>
-  User-Agent:   Trae/0.1.43
+  User-Agent:   Trae/0.1.69
 
 凭据文件由 CPA 登录后自动写入。按顺序探测：环境变量 TRAE_AUTH_DIR / --dir →
 CLIPROXY 数据目录（Linux/macOS: $CLIPROXY_HOME 或 $HOME/.cli-proxy-api；
@@ -44,7 +44,7 @@ import urllib.request
 from datetime import datetime
 
 DEFAULT_ENDPOINT = "https://api.trae.cn"
-IDE_VERSION = "0.1.43"
+IDE_VERSION = "0.1.69"
 # CPA 数据目录里 TRAE 认证文件的相对 glob。一个账号一文件（trae-{uid}.json）。
 AUTH_GLOB = "trae-*.json"
 # 签到接口路径；与 internal/trae/const.go（EpCheckinStatus/EpCheckinClaim）同源。
