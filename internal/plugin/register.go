@@ -29,7 +29,7 @@ func newRegistration() registration {
 		SchemaVersion: pluginabi.SchemaVersion,
 		Metadata: pluginapi.Metadata{
 			Name:             trae.ProviderName,
-			Version:          "0.1.1",
+			Version:          "0.2.0",
 			Author:           "zljsdsa123",
 			GitHubRepository: "https://github.com/zljsdsa123/traework-cliproxy",
 		},
