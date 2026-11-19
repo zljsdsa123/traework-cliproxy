@@ -78,12 +78,12 @@ const (
 // plugin.staticModels / executor.DefaultSOLOModel）。请求里的 model 会原样作为
 // model/config_name 上报上游，所以这些值必须与 plugin 广告给宿主的模型 id 一致。
 const (
-	// ModelDeepSeekFlash 是默认兜底模型（DeepSeek 1M 上下文，实测可用）。
-	ModelDeepSeekFlash = "DeepSeek-V4-Flash-Official"
 	// ModelDeepSeekV41Flash 为 DeepSeek-V4.1-Flash（1M 上下文，实测可用）。
 	ModelDeepSeekV41Flash = "deepseek-v4.1-flash"
 	// ModelGLM53 为 GLM-5.3（1M 上下文，实测可用）。
 	ModelGLM53 = "glm-5.3"
+	// ModelDoubaoSeedCode 为 Doubao-Seed-Code（字节跳动编程模型）。
+	ModelDoubaoSeedCode = "Doubao-Seed-Code"
 )
 
 // 积分（额度）查询常量。UgHost 是 user-growth / 计费域，与 APIHost（oauth）和

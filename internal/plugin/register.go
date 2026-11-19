@@ -53,9 +53,9 @@ func staticModels() []pluginapi.ModelInfo {
 		id   string
 		name string
 	}{
-		{trae.ModelDeepSeekFlash, "DeepSeek V4 Flash Official"},
 		{trae.ModelDeepSeekV41Flash, "DeepSeek V4.1 Flash"},
 		{trae.ModelGLM53, "GLM-5.3"},
+		{trae.ModelDoubaoSeedCode, "Doubao-Seed-Code"},
 	}
 	models := make([]pluginapi.ModelInfo, 0, len(specs))
 	for _, m := range specs {

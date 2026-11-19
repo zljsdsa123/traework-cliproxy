@@ -12,7 +12,7 @@ import (
 // 否则宿主会把 unknown_method 当上游故障，轮换凭据后报 auth_unavailable。
 func TestHandleMethodCountTokens(t *testing.T) {
 	req := pluginapi.ExecutorRequest{
-		Model:   "DeepSeek-V4-Flash-Official",
+		Model:   "deepseek-v4.1-flash",
 		Payload: []byte(`{"messages":[{"role":"user","content":"你好"}]}`),
 	}
 	raw, err := json.Marshal(req)

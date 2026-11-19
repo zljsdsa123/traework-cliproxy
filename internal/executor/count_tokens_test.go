@@ -12,7 +12,7 @@ import (
 func countTokensRequest(t *testing.T, payload []byte) []byte {
 	t.Helper()
 	req := pluginapi.ExecutorRequest{
-		Model:   "DeepSeek-V4-Flash-Official",
+		Model:   "deepseek-v4.1-flash",
 		Payload: payload,
 	}
 	raw, err := json.Marshal(req)

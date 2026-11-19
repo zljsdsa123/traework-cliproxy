@@ -7,7 +7,7 @@ import (
 )
 
 func TestPrepareBodySetsSOLOMapping(t *testing.T) {
-	in := `{"model":"DeepSeek-V4-Flash-Official","messages":[{"role":"user","content":"hi"}],"stream":false,"tools":[]}`
+	in := `{"model":"deepseek-v4.1-flash","messages":[{"role":"user","content":"hi"}],"stream":false,"tools":[]}`
 	out := PrepareBody([]byte(in))
 	if string(out) == in {
 		t.Fatal("PrepareBody returned input unchanged")
@@ -22,8 +22,8 @@ func TestPrepareBodySetsSOLOMapping(t *testing.T) {
 	if obj["function"] != "solo_work_lite" {
 		t.Errorf("function = %v, want solo_work_lite", obj["function"])
 	}
-	if obj["config_name"] != "DeepSeek-V4-Flash-Official" || obj["model"] != "DeepSeek-V4-Flash-Official" {
-		t.Errorf("config_name/model = %v/%v, want DeepSeek-V4-Flash-Official", obj["config_name"], obj["model"])
+	if obj["config_name"] != "deepseek-v4.1-flash" || obj["model"] != "deepseek-v4.1-flash" {
+		t.Errorf("config_name/model = %v/%v, want deepseek-v4.1-flash", obj["config_name"], obj["model"])
 	}
 	msgs := obj["messages"].([]any)
 	m0 := msgs[0].(map[string]any)
