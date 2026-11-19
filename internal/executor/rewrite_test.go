@@ -203,3 +203,33 @@ func TestSanitizeRunsBeforePrepareBody(t *testing.T) {
 		t.Errorf("blocked phrase leaked into SOLO body: %v", text)
 	}
 }
+
+// Doubao-Seed-Code is absent from solo_work_lite's catalog; the upstream answers
+// 4001 "param is invalid" unless the request is routed through solo_agent.
+func TestPrepareBodyRoutesDoubaoToAgentFunction(t *testing.T) {
+	in := `{"model":"Doubao-Seed-Code","messages":[{"role":"user","content":"hi"}]}`
+	out := PrepareBody([]byte(in))
+	var obj map[string]any
+	if err := json.Unmarshal(out, &obj); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if obj["function"] != "solo_agent" {
+		t.Errorf("function = %v, want solo_agent", obj["function"])
+	}
+	if obj["config_name"] != "Doubao-Seed-Code" || obj["model"] != "Doubao-Seed-Code" {
+		t.Errorf("config_name/model = %v/%v, want Doubao-Seed-Code", obj["config_name"], obj["model"])
+	}
+}
+
+// Other models keep the default catalog.
+func TestPrepareBodyKeepsWorkFunctionForDefaultModels(t *testing.T) {
+	in := `{"model":"glm-5.3","messages":[{"role":"user","content":"hi"}]}`
+	out := PrepareBody([]byte(in))
+	var obj map[string]any
+	if err := json.Unmarshal(out, &obj); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if obj["function"] != "solo_work_lite" {
+		t.Errorf("function = %v, want solo_work_lite", obj["function"])
+	}
+}

@@ -23,14 +23,14 @@ const DefaultSOLOModel = trae.ModelDeepSeekV41Flash
 // PrepareBody 把 OpenAI chat.completions 请求体改写为 SOLO llm_utils_chat 格式。
 //
 //	OpenAI: {model, messages, stream, tools, tool_choice, ...}
-//	SOLO:   {messages, function:"solo_work_lite", stream:true,
+//	SOLO:   {messages, function:<model's catalog>, stream:true,
 //	         config_name:<model>, model:<model>}
 //
 // 改写规则（移植自 traework2api internal/upstream/payload.go）：
 //  1. messages: content 字符串 → [{"type":"text","text":...}]；已是数组 → 透传
 //  2. stream: 强制 true（上游只接受流式）
 //  3. model → config_name + model（空 → DefaultSOLOModel）
-//  4. function: 固定 "solo_work_lite"
+//  4. function: 按模型选择（默认 "solo_work_lite"，Doubao-Seed-Code → "solo_agent"）
 //  5. assistant 消息回传 tool_calls: function → 上游 function_call（无 name 剔除）
 //  6. tools/tool_choice: 归一化（"none" 删 tools；auto/required 保留；function 提取 name）
 func PrepareBody(src []byte) []byte {
@@ -42,7 +42,6 @@ func PrepareBody(src []byte) []byte {
 		return src
 	}
 	obj["stream"] = true
-	obj["function"] = trae.Function
 
 	if msgs, ok := obj["messages"].([]any); ok {
 		for _, mi := range msgs {
@@ -104,6 +103,7 @@ func PrepareBody(src []byte) []byte {
 	}
 	obj["config_name"] = model
 	obj["model"] = model
+	obj["function"] = trae.SoloFunction(model)
 
 	normalizeToolChoice(obj)
 	normalizeTools(obj)

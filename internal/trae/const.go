@@ -72,6 +72,10 @@ const (
 	DeviceBrand    = "83DG"
 	OSVersion      = "Windows 11 Pro"
 	Function       = "solo_work_lite"
+	// FunctionSOLOAgent is SOLO's agent catalog. Doubao-Seed-Code is absent
+	// from solo_work_lite and is only reachable through solo_agent (the
+	// upstream answers 4001 "param is invalid" otherwise).
+	FunctionSOLOAgent = "solo_agent"
 )
 
 // 固定模型清单的 config_name（llm_utils_chat 接受的值，见
@@ -85,6 +89,16 @@ const (
 	// ModelDoubaoSeedCode 为 Doubao-Seed-Code（字节跳动编程模型）。
 	ModelDoubaoSeedCode = "Doubao-Seed-Code"
 )
+
+// SoloFunction returns the llm_utils_chat function whose model catalog carries
+// model. Most models live in solo_work_lite; Doubao-Seed-Code only appears in
+// the agent catalog.
+func SoloFunction(model string) string {
+	if model == ModelDoubaoSeedCode {
+		return FunctionSOLOAgent
+	}
+	return Function
+}
 
 // 积分（额度）查询常量。UgHost 是 user-growth / 计费域，与 APIHost（oauth）和
 // AgentHost（对话）都不是同一个域；端点与报文取自 traework2api
