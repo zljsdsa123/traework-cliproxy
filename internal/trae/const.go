@@ -19,7 +19,7 @@ const (
 
 	// ClientID is the TRAE SOLO stable oauth client id.
 	ClientID      = "en1oxy7wnw8j9n"
-	AppVersion    = "0.1.69"
+	AppVersion    = "3.4.22"
 	PluginVersion = "2.3.79943"
 
 	// AuthorizeHost/Path is the browser login page.
@@ -67,8 +67,8 @@ const (
 	EpGetDetailParam = "/api/ide/v1/get_detail_param"
 
 	IdeAppID       = "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8"
-	IdeVersion     = "0.1.69"
-	IdeVersionCode = "20260920"
+	IdeVersion     = "3.4.22"
+	IdeVersionCode = "20261118"
 	DeviceBrand    = "83DG"
 	OSVersion      = "Windows 11 Pro"
 	Function       = "solo_work_lite"
