@@ -1,11 +1,13 @@
 package auth
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -363,4 +365,73 @@ func mustJSON(t *testing.T, v any) []byte {
 		t.Fatalf("marshal: %v", err)
 	}
 	return raw
+}
+
+// --- device id shape ----------------------------------------------------- //
+
+// TestRandDigits pins the TRAE CN client device-id shape: n decimal digits,
+// first digit non-zero.
+func TestRandDigits(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		got, err := randDigits(15)
+		if err != nil {
+			t.Fatalf("randDigits: %v", err)
+		}
+		if len(got) != 15 {
+			t.Fatalf("len = %d, want 15 (%q)", len(got), got)
+		}
+		for j, c := range got {
+			if c < '0' || c > '9' {
+				t.Fatalf("non-digit %q at %d (%q)", c, j, got)
+			}
+		}
+		if got[0] == '0' {
+			t.Fatalf("leading zero in %q", got)
+		}
+	}
+	if _, err := randDigits(0); err == nil {
+		t.Fatal("randDigits(0) must fail")
+	}
+}
+
+// TestStartLoginDeviceShape pins the ids a new login generates: a 64-hex
+// machine id and a 15-digit device id, both echoed in the login URL.
+func TestStartLoginDeviceShape(t *testing.T) {
+	raw, err := StartLogin(nil)
+	if err != nil {
+		t.Fatalf("StartLogin: %v", err)
+	}
+	var start pluginapi.AuthLoginStartResponse
+	if err := json.Unmarshal(decodeEnvelope(t, raw).Result, &start); err != nil {
+		t.Fatalf("decode start: %v", err)
+	}
+	t.Cleanup(func() {
+		if v, ok := loginFlows.Load(start.State); ok {
+			v.(*loginFlow).close()
+			loginFlows.Delete(start.State)
+		}
+	})
+	u, err := url.Parse(start.URL)
+	if err != nil {
+		t.Fatalf("login URL: %v", err)
+	}
+	q := u.Query()
+	machine, device := q.Get("machine_id"), q.Get("device_id")
+	if len(machine) != 64 {
+		t.Fatalf("machine_id = %q, want 64 hex", machine)
+	}
+	if _, err := hex.DecodeString(machine); err != nil {
+		t.Fatalf("machine_id not hex: %q", machine)
+	}
+	if len(device) != 15 {
+		t.Fatalf("device_id = %q, want 15 digits", device)
+	}
+	for _, c := range device {
+		if c < '0' || c > '9' {
+			t.Fatalf("device_id not decimal: %q", device)
+		}
+	}
+	if q.Get("x_machine_id") != machine || q.Get("x_device_id") != device {
+		t.Fatalf("x_* params must echo machine_id/device_id: %s", u.String())
+	}
 }

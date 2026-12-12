@@ -38,6 +38,28 @@ func randHex(n uint) (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
+// randDigits returns an n-digit decimal string whose first digit is non-zero,
+// the shape the TRAE CN client uses for its device id (15 digits). The login
+// page and the chat API both see this id, and a 32-hex device id was answered
+// with SOLO error 4011 (ABNORMAL_ACCOUNT_LIMIT) on every chat request while
+// the official client kept working on the same account.
+func randDigits(n uint) (string, error) {
+	if n == 0 {
+		return "", errors.New("randDigits: zero length")
+	}
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	for i := range b {
+		b[i] = '0' + b[i]%10
+	}
+	if b[0] == '0' {
+		b[0] = '1' + b[0]%9
+	}
+	return string(b), nil
+}
+
 // ParseAuth decides whether the offered credential is a TRAE credential and,
 // when it is, hands back the AuthData. Anything else returns Handled=false so
 // the host can try other providers.
@@ -126,11 +148,14 @@ func StartLogin(raw []byte) ([]byte, error) {
 	}
 	trae.CacheSystemProxy(req.Host.ProxyURL)
 
-	machineID, err := randHex(16)
+	// Device shape of the TRAE CN client: 64-hex machine id + 15-digit device
+	// id. Both go into the login URL and the stored credential, so every later
+	// request sends the same pair.
+	machineID, err := randHex(32)
 	if err != nil {
 		return nil, fmt.Errorf("start_login: %w", err)
 	}
-	deviceID, err := randHex(16)
+	deviceID, err := randDigits(15)
 	if err != nil {
 		return nil, fmt.Errorf("start_login: %w", err)
 	}
