@@ -44,8 +44,8 @@ func Execute(raw []byte) ([]byte, error) {
 	if errQuota := quota.Gate(sa, req.AuthID); errQuota != nil {
 		return nil, errQuota
 	}
-	// sanitizeClaudeTemplates 在 PrepareBody 之前跑（后者把 content 折叠成数组）。
-	body := PrepareBody(sanitizeClaudeTemplates(requestBody(req)))
+	// sanitizeAgentPrompts 在 PrepareBody 之前跑（后者把 content 折叠成数组）。
+	body := PrepareBody(sanitizeAgentPrompts(requestBody(req)))
 	proxy := trae.EffectiveProxy(req.AuthMetadata, sa)
 
 	httpReq, err := http.NewRequest(http.MethodPost, trae.AgentHost+trae.EpChat, bytes.NewReader(body))
@@ -92,7 +92,7 @@ func ExecuteStream(raw []byte) ([]byte, error) {
 	if errQuota := quota.Gate(sa, req.AuthID); errQuota != nil {
 		return nil, errQuota
 	}
-	body := PrepareBody(sanitizeClaudeTemplates(requestBody(req.ExecutorRequest)))
+	body := PrepareBody(sanitizeAgentPrompts(requestBody(req.ExecutorRequest)))
 	proxy := trae.EffectiveProxy(req.AuthMetadata, sa)
 
 	headers := streamHeaders()

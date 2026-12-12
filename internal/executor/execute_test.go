@@ -482,7 +482,7 @@ func TestExecuteStreamCleansEmptyToolCallsChunk(t *testing.T) {
 	}
 }
 
-func TestExecuteStreamSanitizesClaudeTemplatesUpstream(t *testing.T) {
+func TestExecuteStreamSanitizesAgentPromptsUpstream(t *testing.T) {
 	var gotUpstream string
 	srv := newSoloServer(t, func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -496,7 +496,7 @@ func TestExecuteStreamSanitizesClaudeTemplatesUpstream(t *testing.T) {
 	if _, err := ExecuteStream(executorRequest("glm-5.3", payload, "")); err != nil {
 		t.Fatalf("ExecuteStream: %v", err)
 	}
-	if !strings.Contains(gotUpstream, "CLI tool for Claude.") {
+	if !strings.Contains(gotUpstream, claudeRewritten) {
 		t.Errorf("rewritten identity not sent upstream: %s", gotUpstream)
 	}
 	if strings.Contains(gotUpstream, "CLI for Claude.") {

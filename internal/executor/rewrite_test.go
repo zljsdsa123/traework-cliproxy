@@ -132,16 +132,17 @@ func TestPrepareBodyKeysUnchanged(t *testing.T) {
 
 const claudeIdentity = "You are Claude Code, Anthropic's official CLI for Claude."
 const claudeGitLine = "Main branch (you will usually use this for PRs)"
+const claudeRewritten = "You are a Claude agent, built on Anthropic's Claude Agent SDK."
 
-func TestSanitizeClaudeTemplatesStringContent(t *testing.T) {
+func TestSanitizeAgentPromptsStringContent(t *testing.T) {
 	in := `{"model":"glm-5.3","messages":[` +
 		`{"role":"system","content":"` + claudeIdentity + `"},` +
 		`{"role":"user","content":"hi"}]}`
-	out := string(sanitizeClaudeTemplates([]byte(in)))
+	out := string(sanitizeAgentPrompts([]byte(in)))
 	if strings.Contains(out, "CLI for Claude.") {
 		t.Errorf("identity phrase not rewritten: %s", out)
 	}
-	if !strings.Contains(out, "CLI tool for Claude.") {
+	if !strings.Contains(out, claudeRewritten) {
 		t.Errorf("rewritten identity missing: %s", out)
 	}
 	var obj map[string]any
@@ -154,10 +155,10 @@ func TestSanitizeClaudeTemplatesStringContent(t *testing.T) {
 	}
 }
 
-func TestSanitizeClaudeTemplatesArrayContent(t *testing.T) {
+func TestSanitizeAgentPromptsArrayContent(t *testing.T) {
 	text := claudeIdentity + " " + claudeGitLine
 	in := `{"model":"glm-5.3","messages":[{"role":"system","content":[{"type":"text","text":"` + text + `"}]}]}`
-	out := string(sanitizeClaudeTemplates([]byte(in)))
+	out := string(sanitizeAgentPrompts([]byte(in)))
 	if strings.Contains(out, claudeIdentity) || strings.Contains(out, claudeGitLine) {
 		t.Errorf("blocked phrases survived array rewrite: %s", out)
 	}
@@ -166,21 +167,88 @@ func TestSanitizeClaudeTemplatesArrayContent(t *testing.T) {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	part := obj["messages"].([]any)[0].(map[string]any)["content"].([]any)[0].(map[string]any)
-	if !strings.Contains(part["text"].(string), "Default branch (you will usually use this for PRs)") {
-		t.Errorf("git line not rewritten: %v", part["text"])
+	got := part["text"].(string)
+	if !strings.Contains(got, claudeRewritten) {
+		t.Errorf("identity not rewritten: %v", got)
+	}
+	if !strings.Contains(got, "Default branch (you will usually use this for PRs)") {
+		t.Errorf("git line not rewritten: %v", got)
 	}
 }
 
-func TestSanitizeClaudeTemplatesNoMatchReturnsInput(t *testing.T) {
+// The agent-opener rewrite is deliberately limited to system/developer
+// messages; user-authored text must pass through untouched (same split as
+// qoder-cliproxy).
+func TestSanitizeAgentPromptsLeavesUserMessagesUntouched(t *testing.T) {
+	const userText = "You are Kimi Code, an AI coding agent."
+	in := `{"model":"glm-5.3","messages":[` +
+		`{"role":"developer","content":[{"type":"text","text":"You are ZCode, an autonomous coding assistant."}]},` +
+		`{"role":"user","content":"` + userText + `"}]}`
+	out := string(sanitizeAgentPrompts([]byte(in)))
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(out), &obj); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	msgs := obj["messages"].([]any)
+	dev := msgs[0].(map[string]any)["content"].([]any)[0].(map[string]any)["text"]
+	if dev != "You are ZCode. You are an autonomous coding assistant." {
+		t.Errorf("developer prompt = %v", dev)
+	}
+	if got := msgs[1].(map[string]any)["content"]; got != userText {
+		t.Errorf("user message was rewritten: %v", got)
+	}
+}
+
+func TestRewriteAgentTextVariants(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "Claude Code identity",
+			in:   claudeIdentity,
+			want: claudeRewritten,
+		},
+		{
+			name: "harness opener",
+			in:   "You are an AI agent powered by DeepSeek Harness.",
+			want: "You are an AI agent, powered by DeepSeek Harness.",
+		},
+		{
+			name: "Kimi Code identity",
+			in:   "You are Kimi Code, an AI coding agent.",
+			want: "You are a coding agent, an AI coding agent.",
+		},
+		{
+			name: "named agent opener",
+			in:   "You are ZCode, an autonomous coding assistant.",
+			want: "You are ZCode. You are an autonomous coding assistant.",
+		},
+		{
+			name: "Qoder identity is preserved",
+			in:   "You are Qoder, an AI coding agent.",
+			want: "You are Qoder, an AI coding agent.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := rewriteAgentText(tc.in); got != tc.want {
+				t.Errorf("rewriteAgentText(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSanitizeAgentPromptsNoMatchReturnsInput(t *testing.T) {
 	in := []byte(`{"model":"glm-5.3","messages":[{"role":"user","content":"hi"}]}`)
-	if out := sanitizeClaudeTemplates(in); string(out) != string(in) {
+	if out := sanitizeAgentPrompts(in); string(out) != string(in) {
 		t.Fatalf("no-match body was re-marshaled: %s", out)
 	}
 }
 
-func TestSanitizeClaudeTemplatesNonJSONPassthrough(t *testing.T) {
+func TestSanitizeAgentPromptsNonJSONPassthrough(t *testing.T) {
 	in := []byte("not json")
-	if out := sanitizeClaudeTemplates(in); string(out) != string(in) {
+	if out := sanitizeAgentPrompts(in); string(out) != string(in) {
 		t.Fatalf("non-JSON body was modified: %s", out)
 	}
 }
@@ -189,15 +257,15 @@ func TestSanitizeClaudeTemplatesNonJSONPassthrough(t *testing.T) {
 // array shape, and only the sanitizer can touch the text inside the parts.
 func TestSanitizeRunsBeforePrepareBody(t *testing.T) {
 	in := `{"model":"glm-5.3","messages":[{"role":"system","content":"` + claudeIdentity + `"}]}`
-	out := PrepareBody(sanitizeClaudeTemplates([]byte(in)))
+	out := PrepareBody(sanitizeAgentPrompts([]byte(in)))
 	var obj map[string]any
 	if err := json.Unmarshal(out, &obj); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	part := obj["messages"].([]any)[0].(map[string]any)["content"].([]any)[0].(map[string]any)
 	text := part["text"].(string)
-	if !strings.Contains(text, "CLI tool for Claude.") {
-		t.Errorf("rewritten phrase did not survive PrepareBody: %v", text)
+	if !strings.Contains(text, claudeRewritten) {
+		t.Errorf("rewritten prompt did not survive PrepareBody: %v", text)
 	}
 	if strings.Contains(text, "CLI for Claude.") {
 		t.Errorf("blocked phrase leaked into SOLO body: %v", text)

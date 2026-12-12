@@ -94,6 +94,7 @@ internal/hostrpc/        host 传输注入（SetTransport / StreamEmit / StreamC
 
 - 上游 `llm_utils_chat` 只接受流式，所以无论宿主是否流式，一律流式打上游：非流式路径把 SSE 折叠回单个 `chat.completion`。
 - 请求体改写（OpenAI → SOLO：`config_name`/`model`/`function`/content 数组化/tool_call 字段归一化）在 `internal/executor/rewrite.go`；SSE 事件转换（`output`/`token_usage`/`done`/`error` → OpenAI chunk）在 `internal/executor/sse.go`。
+- **提示词调整**（与 qoder-cliproxy 同款）：发往上游前，对 `system` / `developer` 消息里的 agent 身份开场白做最小改写（Claude Code 身份行、`You are <X>, an agent/assistant`、`You are ... powered by/running on ...`、Kimi Code），规避上游内容过滤；用户消息保持原样。另对全部消息清洗两条固定 Claude Code 模板短语（身份行 / `Main branch` 注入）。改写发生在 `PrepareBody` 之前。
 - 上游 `event:error`（1005 plan 权益不足）在非流式路径映射为 429 `plan_exhausted` 供宿主冷却；HTTP 级失败按状态透传，5xx/408 标记 retryable。
 
 ## 构建与安装

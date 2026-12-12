@@ -11,6 +11,7 @@ package executor
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/zljsdsa123/traework-cliproxy/internal/trae"
@@ -197,19 +198,56 @@ func normalizeTools(obj map[string]any) {
 	obj["tools"] = out
 }
 
-// sanitizeClaudeTemplates neutralizes the two fixed Claude Code template phrases
-// that content moderation blocklists verbatim (workbuddy-cliproxy hits this with
-// CodeBuddy; TRAE may too): the agent identity line ("You are Claude Code,
-// Anthropic's official CLI for Claude.") and the git injection ("Main branch
-// (you will usually use this for PRs)"). Blocking is exact-match rather than
-// semantic, so a one-word rewrite (CLI→CLI tool, Main branch→Default branch)
-// dodges it while preserving meaning.
+// Agent-specific system prompt openers that upstream content filters reject.
+// Ported verbatim from qoder-cliproxy's rewriteAgentText: the filters match the
+// shape of "You are <named agent>, ..." rather than its meaning, so a minimal
+// rewrite preserves the prompt while dodging the block.
+var (
+	claudeCodeLine   = regexp.MustCompile(`You\s+are\s+Claude\s+Code,\s+Anthropic's\s+official\s+CLI\s+for\s+Claude(?:,\s+running\s+within\s+the\s+Claude\s+Agent\s+SDK)?\.`)
+	harnessOpener    = regexp.MustCompile(`(?i)(\bYou are (?:an?|the)\s[^\n.,]{0,60}?\b(?:agent|assistant))\s+(powered by|running on|running in|built on|based on)\b`)
+	kimiCodeOpener   = regexp.MustCompile(`(?i)(^|\n)([ \t]*)You\s+are\s+Kimi(?:\s+Code)?\b`)
+	namedAgentOpener = regexp.MustCompile(`\bYou are ([A-Z][\w.+-]*(?:[ \t][A-Z][\w.+-]*){0,2}),[ \t]*(an?|the|based|built|powered|running|made|created|developed|trained)\b`)
+)
+
+// rewriteAgentText neutralizes one system prompt text. The named-agent branch
+// keeps identities the upstream accepts as-is (ported from qoder-cliproxy,
+// where Qoder/Lingma/QwenWork are native agents) so they are not mangled.
+func rewriteAgentText(text string) string {
+	text = claudeCodeLine.ReplaceAllString(text, "You are a Claude agent, built on Anthropic's Claude Agent SDK.")
+	text = harnessOpener.ReplaceAllString(text, "$1, $2")
+	text = kimiCodeOpener.ReplaceAllString(text, "${1}${2}You are a coding agent")
+	return namedAgentOpener.ReplaceAllStringFunc(text, func(match string) string {
+		parts := namedAgentOpener.FindStringSubmatch(match)
+		if len(parts) != 3 {
+			return match
+		}
+		switch parts[1] {
+		case "Qoder", "Lingma", "QwenWork":
+			return match
+		}
+		return "You are " + parts[1] + ". You are " + parts[2]
+	})
+}
+
+// sanitizeAgentPrompts rewrites agent-identifying prompt text before the body
+// reaches SOLO:
 //
-// Unlike CodeBuddy, TRAE's PrepareBody folds content into the SOLO
-// {type:text,text:...} array shape, so this must run on the OpenAI-shaped body
-// before PrepareBody, over both plain-string and multimodal (array of parts)
-// content. Returns the input unchanged when there is nothing to rewrite.
-func sanitizeClaudeTemplates(payload []byte) []byte {
+//  1. For system/developer messages only, rewrite agent-specific openers
+//     (Claude Code identity, "<harness> powered by", Kimi Code, "You are
+//     <Name>, an agent") that content moderation rejects. User messages are
+//     left untouched — the same split qoder-cliproxy uses.
+//  2. For every message, neutralize the two fixed Claude Code template phrases
+//     that moderation blocklists verbatim: the agent identity line ("You are
+//     Claude Code, Anthropic's official CLI for Claude.") and the git
+//     injection ("Main branch (you will usually use this for PRs)"). Blocking
+//     is exact-match rather than semantic, so a one-word rewrite (CLI→CLI tool,
+//     Main branch→Default branch) dodges it while preserving meaning.
+//
+// TRAE's PrepareBody folds content into the SOLO {type:text,text:...} array
+// shape, so this must run on the OpenAI-shaped body before PrepareBody, over
+// both plain-string and multimodal (array of parts) content. Returns the input
+// unchanged when there is nothing to rewrite.
+func sanitizeAgentPrompts(payload []byte) []byte {
 	if len(payload) == 0 {
 		return payload
 	}
@@ -238,13 +276,23 @@ func sanitizeClaudeTemplates(payload []byte) []byte {
 	return out
 }
 
-// sanitizeContentField rewrites the blocked phrases in one message's content,
-// handling both plain-string and OpenAI multimodal (array of parts) shapes.
-// Returns true if the message was modified.
+// sanitizeContentField rewrites the agent openers (system/developer only) and
+// the blocked phrases in one message's content, handling both plain-string and
+// OpenAI multimodal (array of parts) shapes. Returns true if the message was
+// modified.
 func sanitizeContentField(msg map[string]any) bool {
+	role, _ := msg["role"].(string)
+	rewrite := func(s string) (string, bool) {
+		out := s
+		if role == "system" || role == "developer" {
+			out = rewriteAgentText(out)
+		}
+		out = sanitizeBlockedTemplates(out)
+		return out, out != s
+	}
 	switch c := msg["content"].(type) {
 	case string:
-		if r := sanitizeBlockedTemplates(c); r != c {
+		if r, changed := rewrite(c); changed {
 			msg["content"] = r
 			return true
 		}
@@ -256,7 +304,7 @@ func sanitizeContentField(msg map[string]any) bool {
 				continue
 			}
 			if t, ok := part["text"].(string); ok {
-				if r := sanitizeBlockedTemplates(t); r != t {
+				if r, changed := rewrite(t); changed {
 					part["text"] = r
 					modified = true
 				}
