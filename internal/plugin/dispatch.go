@@ -11,6 +11,7 @@ import (
 
 	"github.com/zljsdsa123/traework-cliproxy/internal/auth"
 	"github.com/zljsdsa123/traework-cliproxy/internal/executor"
+	"github.com/zljsdsa123/traework-cliproxy/internal/quota"
 	"github.com/zljsdsa123/traework-cliproxy/internal/trae"
 	"github.com/zljsdsa123/traework-cliproxy/internal/wire"
 )
@@ -43,6 +44,14 @@ func HandleMethod(method string, request []byte) ([]byte, error) {
 		return executor.ExecuteStream(request)
 	case pluginabi.MethodExecutorCountTokens:
 		return executor.CountTokens(request)
+	case pluginabi.MethodQuotaIdentifier:
+		return wire.OKEnvelope(identifierResponse{Identifier: trae.ProviderName})
+	case pluginabi.MethodQuotaDescribe:
+		return quota.DescribeQuota(request)
+	case pluginabi.MethodQuotaFetch:
+		return quota.FetchQuota(request)
+	case pluginabi.MethodQuotaReset:
+		return quota.ResetQuota(request)
 	default:
 		// Model/executor methods are not advertised by the capability set, so
 		// the host must not call them; anything else is unknown.

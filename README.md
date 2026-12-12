@@ -3,7 +3,7 @@
 把字节跳动 TRAE（Trae Work，SOLO CN）封装成 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（下称 CPA）的**原生动态插件**，注册为 `traework` provider。
 插件以 `-buildmode=c-shared` 编译成 `.dylib`/`.so`，由 CPA 宿主 dlopen 加载，通过 C ABI + JSON-RPC 双向通信。
 
-**当前里程碑（M3）**：登入 → 认证文件（auth provider：parse / login.start / login.poll / refresh）＋ 固定模型清单（model provider：`deepseek-v4.1-flash` / `glm-5.3` / `Doubao-Seed-Code`，1M 上下文，默认 DeepSeek V4.1 Flash）＋ **executor 对话转发**（chat-completions in/out，转发 /api/agent/v3/llm_utils_chat，SOLO 自定义 SSE ↔ OpenAI 流互转）＋ **积分追踪**（凭据卡片显示剩余积分，积分耗尽自动冷却换号）。
+**当前里程碑（M3）**：登入 → 认证文件（auth provider：parse / login.start / login.poll / refresh）＋ 固定模型清单（model provider：`deepseek-v4.1-flash` / `glm-5.3` / `Doubao-Seed-Code`，1M 上下文，默认 DeepSeek V4.1 Flash）＋ **executor 对话转发**（chat-completions in/out，转发 /api/agent/v3/llm_utils_chat，SOLO 自定义 SSE ↔ OpenAI 流互转）＋ **积分追踪与主动额度查询**（管理中心可随时实时查询额度，积分耗尽自动冷却换号）。
 
 ## 出站代理
 
@@ -30,8 +30,9 @@
 余额取自 TRAE 的 `ide_user_ent_usage` 接口，策略如下：
 
 - **余额来源**：`POST https://api.trae.cn/trae/api/v2/pay/ide_user_ent_usage`，把各权益包的 `credits_limit - usage.credits_amount` 求和。多个包（月度套餐 + 赠送包）叠加，全部用尽才算耗尽。
-- **查询时机**：token 刷新时、登录成功时，以及请求进来发现缓存过期时（TTL 6h）。没有后台定时器 —— 探测是懒触发的。
-- **展示**：写进凭据的 `note` 字段（`剩余积分 980.70`），经 `host.auth.save` 落盘到各自的 `trae-{uid}.json`，CPA 管理面板的凭据卡片直接显示。
+- **查询时机**：请求进来发现缓存过期时（TTL 6h），以及管理端主动查询时。没有后台定时器 —— 探测是懒触发的。
+- **主动查询**：插件实现 CPA v8 的 `QuotaProvider`（`quota.identifier` / `quota.describe` / `quota.fetch`）。管理中心对 traework 凭据点「查询额度」或调用 `POST /v8/management/quota/fetch` 时会实时探测上游（绕过 6h 缓存），只返回求和后的总额度和剩余积分；TRAE 没有重置积分接口，因此 `supports_reset` 为 false。
+- **展示**：额度只在管理中心的额度查询里展示，不再写入凭据的 `note` 字段。
 - **耗尽处理**：探到 0，或上游报 SOLO 业务码 1005（plan 权益不足）/ HTTP 402 / 429 → 本地冷却 30 分钟并向宿主返回 429，宿主据此换号；冷却期满自动重新探测，充值或月度重置后自行恢复。
 - **失败即放行**：探测失败（网络错误、响应里没有权益包）一律放行请求，以上游判定为准 —— 绝不因为查不到余额就挡住一个正常凭据。
 
@@ -82,12 +83,12 @@ internal/plugin/         RPC 分发（register / auth.* / model.* / executor.*�
 internal/auth/           登入流程：loginFlow + 本地回调监听器 + StartLogin/PollLogin/RefreshAuth/ParseAuth
 internal/trae/           上游：常量、StoredAuth、ExchangeToken/GetUserInfo、登录链构造、回调解析、SOLO 聊天头与流式客户端
 internal/executor/       对话转发：OpenAI→SOLO 请求改写（rewrite）、SOLO SSE→OpenAI 流/聚合（sse）、Execute/ExecuteStream（execute）
-internal/quota/          积分追踪：余额探测与缓存（credits）、请求前置检查（gate）、卡片文案（note）、上游失败分类（classify）
+internal/quota/          积分追踪：余额探测与缓存（credits）、请求前置检查（gate）、上游失败分类（classify）、QuotaProvider 主动查询（provider）
 internal/wire/           跨边界 JSON 信封（Envelope / UpstreamError）
 internal/hostrpc/        host 传输注入（SetTransport / StreamEmit / StreamClose / Log / AuthSave）
 ```
 
-依赖单一方向：`main → plugin → {auth, executor} → trae`；`wire` / `hostrpc` 是叶子，`trae` 不 import 本仓任何包。
+依赖单一方向：`main → plugin → {auth, executor, quota} → trae`；`wire` / `hostrpc` 是叶子，`trae` 不 import 本仓任何包。
 
 ## Executor 说明
 

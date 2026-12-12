@@ -16,7 +16,6 @@ import (
 
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 
-	"github.com/zljsdsa123/traework-cliproxy/internal/quota"
 	"github.com/zljsdsa123/traework-cliproxy/internal/trae"
 	"github.com/zljsdsa123/traework-cliproxy/internal/wire"
 )
@@ -113,9 +112,10 @@ func ToAuthData(sa *trae.StoredAuth) pluginapi.AuthData {
 		"refresh_token":            sa.Auth.RefreshToken,
 		"expires_at":               sa.Auth.ExpiresAt,
 		"refresh_interval_seconds": trae.RefreshLead,
-	}
-	if n := strings.TrimSpace(sa.Note); n != "" {
-		metadata["note"] = n
+		// An explicit empty note stops the host from merging a legacy credit
+		// note out of an existing auth file into the credential card. Quota is
+		// served by the quota provider now.
+		"note": "",
 	}
 	label := "TRAE Work"
 	if n := strings.TrimSpace(sa.Account.Nickname); n != "" {
@@ -219,10 +219,6 @@ func PollLogin(raw []byte) ([]byte, error) {
 	if err != nil {
 		return wire.OKEnvelope(pluginapi.AuthLoginPollResponse{Status: pluginapi.AuthLoginStatusError, Message: err.Error()})
 	}
-	// Seed the credits note so the credential card shows a balance right away
-	// instead of staying blank until the first refresh cycle. No AuthID exists
-	// yet at login time, so the key falls back to the account uid.
-	quota.RefreshNote(sa, "")
 	return wire.OKEnvelope(pluginapi.AuthLoginPollResponse{Status: pluginapi.AuthLoginStatusSuccess, Auth: ToAuthData(sa)})
 }
 
@@ -298,9 +294,6 @@ func RefreshAuth(raw []byte) ([]byte, error) {
 		sa.Auth.RefreshToken = res.RefreshToken
 	}
 	sa.Auth.ExpiresAt = res.NormalizedExpiresAt()
-	// A token refresh is the natural place to re-read the balance: the refreshed
-	// credential is persisted anyway, so the note rides along at no extra cost.
-	quota.RefreshNote(sa, req.AuthID)
 	return wire.OKEnvelope(pluginapi.AuthRefreshResponse{Auth: ToAuthData(sa)})
 }
 

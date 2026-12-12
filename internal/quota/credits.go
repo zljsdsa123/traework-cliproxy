@@ -170,6 +170,32 @@ type entUsageResponse struct {
 	} `json:"user_entitlement_pack_list"`
 }
 
+// entitlementPack is one usable pack from the billing API, with the ceiling
+// normalized out of the raw response.
+type entitlementPack struct {
+	limit     float64
+	remaining float64
+}
+
+// entitlementPacks returns the packs that carry a quota ceiling. Packs with a
+// non-positive limit carry no quota and are skipped; a negative remainder
+// (overspend) is clamped to zero.
+func (r entUsageResponse) entitlementPacks() []entitlementPack {
+	packs := make([]entitlementPack, 0, len(r.UserEntitlementPackList))
+	for _, pack := range r.UserEntitlementPackList {
+		limit := pack.EntitlementBaseInfo.Quota.CreditsLimit
+		if limit <= 0 {
+			continue
+		}
+		remaining := limit - pack.Usage.CreditsAmount
+		if remaining < 0 {
+			remaining = 0
+		}
+		packs = append(packs, entitlementPack{limit: limit, remaining: remaining})
+	}
+	return packs
+}
+
 // totalRemainingCredits sums the usable balance across a user's entitlement
 // packs, and reports how many packs carried a quota at all. Packs stack (a
 // monthly plan plus bonus packs), so a credential is only exhausted once
@@ -184,15 +210,9 @@ type entUsageResponse struct {
 // that the account has run dry. Reading zero out of such a response would cool
 // down a perfectly funded credential.
 func (r entUsageResponse) totalRemainingCredits() (total float64, packs int) {
-	for _, pack := range r.UserEntitlementPackList {
-		limit := pack.EntitlementBaseInfo.Quota.CreditsLimit
-		if limit <= 0 {
-			continue
-		}
+	for _, pack := range r.entitlementPacks() {
+		total += pack.remaining
 		packs++
-		if remaining := limit - pack.Usage.CreditsAmount; remaining > 0 {
-			total += remaining
-		}
 	}
 	return total, packs
 }
@@ -201,19 +221,35 @@ func (r entUsageResponse) totalRemainingCredits() (total float64, packs int) {
 // and caches the result. Concurrent callers for the same credential collapse
 // onto one upstream call.
 func probeCredits(sa *trae.StoredAuth, key string) (creditsState, error) {
+	state, _, err := probeCreditsWithPacks(sa, key, false)
+	return state, err
+}
+
+// probeCreditsForce bypasses the balance TTL so an explicit management query
+// observes the upstream balance at this moment instead of a stale cached one.
+// It returns the per-pack breakdown alongside the cached state so callers can
+// render normative quota buckets.
+func probeCreditsForce(sa *trae.StoredAuth, key string) (creditsState, []entitlementPack, error) {
+	return probeCreditsWithPacks(sa, key, true)
+}
+
+func probeCreditsWithPacks(sa *trae.StoredAuth, key string, force bool) (creditsState, []entitlementPack, error) {
 	if key == "" {
-		return creditsState{}, fmt.Errorf("credits probe: missing auth key")
+		return creditsState{}, nil, fmt.Errorf("credits probe: missing auth key")
 	}
 	if sa == nil {
-		return creditsState{}, fmt.Errorf("credits probe: missing credential")
+		return creditsState{}, nil, fmt.Errorf("credits probe: missing credential")
 	}
 	mu := creditsProbeLock(key)
 	mu.Lock()
 	defer mu.Unlock()
 
 	// Another caller may have refreshed the balance while we waited on the lock.
-	if state, ok := loadCreditsState(key); ok && !state.stale(time.Now()) {
-		return state, nil
+	// An explicit query (force) always re-reads upstream.
+	if !force {
+		if state, ok := loadCreditsState(key); ok && !state.stale(time.Now()) {
+			return state, nil, nil
+		}
 	}
 
 	// 按该凭据的生效代理出网：走与 JSONClient 同一份连接池传输（短超时另配）。
@@ -226,22 +262,23 @@ func probeCredits(sa *trae.StoredAuth, key string) (creditsState, error) {
 		trae.UgHeaders(r, sa)
 	})
 	if errCall != nil {
-		return creditsState{}, fmt.Errorf("credits probe: %w", errCall)
+		return creditsState{}, nil, fmt.Errorf("credits probe: %w", errCall)
 	}
 
 	var usage entUsageResponse
 	if errUnmarshal := json.Unmarshal(data, &usage); errUnmarshal != nil {
-		return creditsState{}, fmt.Errorf("credits probe: parse response: %w", errUnmarshal)
+		return creditsState{}, nil, fmt.Errorf("credits probe: parse response: %w", errUnmarshal)
 	}
 
 	now := time.Now()
-	remaining, packs := usage.totalRemainingCredits()
-	if packs == 0 {
+	packs := usage.entitlementPacks()
+	if len(packs) == 0 {
 		// Not an authoritative zero — see totalRemainingCredits. Leave the cache
 		// untouched so the caller falls back to the upstream verdict.
-		return creditsState{}, fmt.Errorf("credits probe: no entitlement packs in response")
+		return creditsState{}, nil, fmt.Errorf("credits probe: no entitlement packs in response")
 	}
+	remaining, _ := usage.totalRemainingCredits()
 	storeCreditsBalance(key, remaining, now)
 	state, _ := loadCreditsState(key)
-	return state, nil
+	return state, packs, nil
 }

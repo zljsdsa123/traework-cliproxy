@@ -32,8 +32,6 @@ func Gate(sa *trae.StoredAuth, authID string) error {
 		// Balance unknown: let the request through and rely on the upstream verdict.
 		return nil
 	}
-	// The balance just moved from unknown/stale to fresh, so publish it.
-	persistNote(sa, key)
 	if probed.remaining <= 0 {
 		return ExhaustedError(probed.remaining)
 	}

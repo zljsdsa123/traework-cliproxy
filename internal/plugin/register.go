@@ -20,10 +20,11 @@ type registrationCapability struct {
 	ExecutorModelScope    pluginapi.ExecutorModelScope `json:"executor_model_scope"`
 	ExecutorInputFormats  []string                     `json:"executor_input_formats,omitempty"`
 	ExecutorOutputFormats []string                     `json:"executor_output_formats,omitempty"`
+	QuotaProvider         bool                         `json:"quota_provider"`
 }
 
 // newRegistration declares the full surface: auth + model providers + executor
-// (chat-completions in/out, both scopes).
+// (chat-completions in/out, both scopes) + quota provider.
 func newRegistration() registration {
 	return registration{
 		SchemaVersion: pluginabi.SchemaVersion,
@@ -40,6 +41,7 @@ func newRegistration() registration {
 			ExecutorModelScope:    pluginapi.ExecutorModelScopeBoth,
 			ExecutorInputFormats:  []string{"chat-completions"},
 			ExecutorOutputFormats: []string{"chat-completions"},
+			QuotaProvider:         true,
 		},
 	}
 }

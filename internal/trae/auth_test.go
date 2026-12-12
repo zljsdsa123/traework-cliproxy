@@ -1,8 +1,6 @@
 package trae
 
 import (
-	"encoding/json"
-	"strings"
 	"testing"
 )
 
@@ -39,26 +37,5 @@ func TestParseStoredRejectsForeign(t *testing.T) {
 	}
 	if _, err := ParseStored([]byte(``)); err == nil {
 		t.Fatal("expected error for empty payload")
-	}
-}
-
-// TestStoredAuthNoteRoundTrips ensures the note field survivors a marshal/parse
-// cycle, which the host relies on when it merges metadata back into the file.
-func TestStoredAuthNoteRoundTrips(t *testing.T) {
-	sa := &StoredAuth{
-		Auth:    StoredTokens{AccessToken: "at", RefreshToken: "rt", ExpiresAt: 1, MachineID: "m", DeviceID: "d"},
-		Account: StoredAccount{UID: "u1", Nickname: "nick"},
-		Note:    "积分: 1000",
-	}
-	raw, err := json.Marshal(sa)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	back, err := ParseStored(raw)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if strings.TrimSpace(back.Note) != "积分: 1000" {
-		t.Fatalf("note lost in round trip: %q", back.Note)
 	}
 }

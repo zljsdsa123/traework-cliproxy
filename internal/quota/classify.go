@@ -103,10 +103,7 @@ func exhaustedFor(detail, fallbackDetail string, sa *trae.StoredAuth, authID str
 	if key != "" && sa != nil {
 		// Pass a value copy: the request path still holds sa.
 		go func(snapshot trae.StoredAuth, probeKey string) {
-			if _, err := probeCredits(&snapshot, probeKey); err != nil {
-				return
-			}
-			persistNote(&snapshot, probeKey)
+			_, _ = probeCredits(&snapshot, probeKey)
 		}(*sa, key)
 	}
 	if detail == "" {
