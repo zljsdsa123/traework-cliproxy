@@ -17,8 +17,8 @@ import (
 	"github.com/zljsdsa123/traework-cliproxy/internal/trae"
 )
 
-// DefaultSOLOModel 是客户端/model 为空时的兜底模型（在本插件的固定模型清单内，
-// 即默认用 DeepSeek V4.1 Flash）。
+// DefaultSOLOModel 是客户端/model 为空时走 llm_utils_chat 路径的兜底模型
+// （deepseek-v4.1-flash，1017 版；已不在广告清单内，仅兜底）。
 const DefaultSOLOModel = trae.ModelDeepSeekV41Flash
 
 // PrepareBody 把 OpenAI chat.completions 请求体改写为 SOLO llm_utils_chat 格式。

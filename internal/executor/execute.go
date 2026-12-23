@@ -44,9 +44,12 @@ func Execute(raw []byte) ([]byte, error) {
 	if errQuota := quota.Gate(sa, req.AuthID); errQuota != nil {
 		return nil, errQuota
 	}
+	proxy := trae.EffectiveProxy(req.AuthMetadata, sa)
+	if trae.IsAgentV3Model(req.Model) {
+		return executeAgentV3(requestBody(req), sa, proxy, req.Model, req.AuthID)
+	}
 	// sanitizeAgentPrompts 在 PrepareBody 之前跑（后者把 content 折叠成数组）。
 	body := PrepareBody(sanitizeAgentPrompts(requestBody(req)))
-	proxy := trae.EffectiveProxy(req.AuthMetadata, sa)
 
 	httpReq, err := http.NewRequest(http.MethodPost, trae.AgentHost+trae.EpChat, bytes.NewReader(body))
 	if err != nil {
@@ -92,11 +95,13 @@ func ExecuteStream(raw []byte) ([]byte, error) {
 	if errQuota := quota.Gate(sa, req.AuthID); errQuota != nil {
 		return nil, errQuota
 	}
-	body := PrepareBody(sanitizeAgentPrompts(requestBody(req.ExecutorRequest)))
 	proxy := trae.EffectiveProxy(req.AuthMetadata, sa)
-
 	headers := streamHeaders()
 	sseFramed := clientNeedsSSEFrame(req.Metadata)
+	if trae.IsAgentV3Model(req.Model) {
+		return executeAgentV3Stream(requestBody(req.ExecutorRequest), sa, proxy, req.Model, req.AuthID, req.StreamID, sseFramed)
+	}
+	body := PrepareBody(sanitizeAgentPrompts(requestBody(req.ExecutorRequest)))
 
 	// No async stream id → fall back to synchronous chunk collection.
 	if req.StreamID == "" {

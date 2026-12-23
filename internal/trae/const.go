@@ -82,13 +82,23 @@ const (
 // plugin.staticModels / executor.DefaultSOLOModel）。请求里的 model 会原样作为
 // model/config_name 上报上游，所以这些值必须与 plugin 广告给宿主的模型 id 一致。
 const (
-	// ModelDeepSeekV41Flash 为 DeepSeek-V4.1-Flash（1M 上下文，实测可用）。
+	// ModelDeepSeekV41Flash1214 为 DeepSeek-V4.1-Flash-1214（12 月 14 日版）。
+	// llm_utils_chat 不认这个名字（4001），只能走 agent-v3 create_agent_task
+	// 通道（见 agentv3.go / IsAgentV3Model）。
+	ModelDeepSeekV41Flash1214 = "deepseek-v4.1-flash-1214"
+	// ModelDeepSeekV41Flash 为 DeepSeek-V4.1-Flash（1017 版，经 llm_utils_chat 实测可用）。
 	ModelDeepSeekV41Flash = "deepseek-v4.1-flash"
 	// ModelGLM53 为 GLM-5.3（1M 上下文，实测可用）。
 	ModelGLM53 = "glm-5.3"
 	// ModelDoubaoSeedCode 为 Doubao-Seed-Code（字节跳动编程模型）。
 	ModelDoubaoSeedCode = "Doubao-Seed-Code"
 )
+
+// IsAgentV3Model reports whether model is served on the agent-v3
+// create_agent_task transport rather than llm_utils_chat.
+func IsAgentV3Model(model string) bool {
+	return model == ModelDeepSeekV41Flash1214
+}
 
 // SoloFunction returns the llm_utils_chat function whose model catalog carries
 // model. Most models live in solo_work_lite; Doubao-Seed-Code only appears in

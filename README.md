@@ -3,7 +3,7 @@
 把字节跳动 TRAE（Trae Work，SOLO CN）封装成 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（下称 CPA）的**原生动态插件**，注册为 `traework` provider。
 插件以 `-buildmode=c-shared` 编译成 `.dylib`/`.so`，由 CPA 宿主 dlopen 加载，通过 C ABI + JSON-RPC 双向通信。
 
-**当前里程碑（M3）**：登入 → 认证文件（auth provider：parse / login.start / login.poll / refresh）＋ 固定模型清单（model provider：`deepseek-v4.1-flash` / `glm-5.3` / `Doubao-Seed-Code`，1M 上下文，默认 DeepSeek V4.1 Flash）＋ **executor 对话转发**（chat-completions in/out，转发 /api/agent/v3/llm_utils_chat，SOLO 自定义 SSE ↔ OpenAI 流互转）＋ **积分追踪与主动额度查询**（管理中心可随时实时查询额度，积分耗尽自动冷却换号）。
+**当前里程碑（M3）**：登入 → 认证文件（auth provider：parse / login.start / login.poll / refresh）＋ 固定模型清单（model provider：`deepseek-v4.1-flash-1214` / `glm-5.3` / `Doubao-Seed-Code`，1M 上下文）＋ **executor 对话转发**（chat-completions in/out；`deepseek-v4.1-flash-1214` 走 agent-v3 `create_agent_task`（AES-256-GCM 请求体，移植自 trae2api-hub `trae_agent_v3.py`），其余转发 /api/agent/v3/llm_utils_chat；上游 SSE ↔ OpenAI 流互转）＋ **积分追踪与主动额度查询**（管理中心可随时实时查询额度，积分耗尽自动冷却换号）。
 
 ## 出站代理
 
